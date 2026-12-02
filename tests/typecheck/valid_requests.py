@@ -53,6 +53,31 @@ def valid_sync_requests(client: Hyperbrowser) -> None:
     )
     client.web.fetch(
         {
+            "url": "https://example.com",
+            "actions": {
+                "mode": "bestEffort",
+                "timeout_ms": 60000,
+                "steps": [
+                    {"type": "click", "selector": "#a", "button": "left"},
+                    {"type": "type", "selector": "#q", "text": "hi", "clear": True},
+                    {"type": "scroll", "delta_y": 400},
+                    {"type": "scroll", "to": "end"},
+                    {"type": "wait", "until": "duration", "duration_ms": 250},
+                    {
+                        "type": "wait",
+                        "until": "selector",
+                        "selector": ".ready",
+                        "state": "visible",
+                        "timeout_ms": 5000,
+                    },
+                    {"type": "wait", "until": "state", "state": "networkidle"},
+                    {"type": "js", "code": "document.title"},
+                ],
+            },
+        }
+    )
+    client.web.fetch(
+        {
             "url": "https://example.com/products",
             "outputs": {
                 "formats": [
@@ -319,6 +344,31 @@ async def valid_async_requests(client: AsyncHyperbrowser) -> None:
             "use_proxy": True,
             "proxy_country": "US",
             "screen": {"width": 1366, "height": 768},
+        }
+    )
+    await client.web.fetch(
+        {
+            "url": "https://example.com",
+            "actions": {
+                "mode": "bestEffort",
+                "timeout_ms": 60000,
+                "steps": [
+                    {"type": "click", "selector": "#a", "button": "left"},
+                    {"type": "type", "selector": "#q", "text": "hi", "clear": True},
+                    {"type": "scroll", "delta_y": 400},
+                    {"type": "scroll", "to": "end"},
+                    {"type": "wait", "until": "duration", "duration_ms": 250},
+                    {
+                        "type": "wait",
+                        "until": "selector",
+                        "selector": ".ready",
+                        "state": "visible",
+                        "timeout_ms": 5000,
+                    },
+                    {"type": "wait", "until": "state", "state": "networkidle"},
+                    {"type": "js", "code": "document.title"},
+                ],
+            },
         }
     )
     await client.web.fetch(

@@ -2,7 +2,12 @@ from __future__ import annotations
 from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, Field, ConfigDict
 from hyperbrowser.models.consts import (
+    FetchActionsMode,
+    FetchClickButton,
     FetchScreenshotFormat,
+    FetchScrollTarget,
+    FetchWaitLoadState,
+    FetchWaitSelectorState,
     FetchWaitUntil,
     PageStatus,
     Country,
@@ -191,3 +196,111 @@ class FetchCacheOptions(BaseModel):
     max_age_seconds: Optional[int] = Field(
         default=None, serialization_alias="maxAgeSeconds"
     )
+
+
+class _FetchActionStepModel(BaseModel):
+    model_config = ConfigDict(populate_by_alias=True, extra="forbid")
+
+
+class FetchClickAction(_FetchActionStepModel):
+    """Click the element matching a CSS selector."""
+
+    type: Literal["click"]
+    selector: str
+    button: Optional[FetchClickButton] = Field(
+        default=None, serialization_alias="button"
+    )
+    double_click: Optional[bool] = Field(
+        default=None, serialization_alias="doubleClick"
+    )
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchTypeAction(_FetchActionStepModel):
+    """Type text into the element matching a CSS selector."""
+
+    type: Literal["type"]
+    selector: str
+    text: str
+    delay_ms: Optional[int] = Field(default=None, serialization_alias="delayMs")
+    clear: Optional[bool] = Field(default=None, serialization_alias="clear")
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchScrollDeltaAction(_FetchActionStepModel):
+    """Scroll the page by a pixel offset."""
+
+    type: Literal["scroll"]
+    delta_y: int = Field(serialization_alias="deltaY")
+    delta_x: Optional[int] = Field(default=None, serialization_alias="deltaX")
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchScrollToAction(_FetchActionStepModel):
+    """Scroll to the start or end of the page."""
+
+    type: Literal["scroll"]
+    to: FetchScrollTarget
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchWaitDurationAction(_FetchActionStepModel):
+    """Wait for a fixed duration."""
+
+    type: Literal["wait"]
+    until: Literal["duration"]
+    duration_ms: int = Field(serialization_alias="durationMs")
+
+
+class FetchWaitSelectorAction(_FetchActionStepModel):
+    """Wait for an element matching a CSS selector."""
+
+    type: Literal["wait"]
+    until: Literal["selector"]
+    selector: str
+    state: Optional[FetchWaitSelectorState] = Field(
+        default=None, serialization_alias="state"
+    )
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchWaitStateAction(_FetchActionStepModel):
+    """Wait for a page load state."""
+
+    type: Literal["wait"]
+    until: Literal["state"]
+    state: FetchWaitLoadState
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+    idle_time_ms: Optional[int] = Field(default=None, serialization_alias="idleTimeMs")
+
+
+class FetchJsAction(_FetchActionStepModel):
+    """Run JavaScript in the page. The value is returned in ``action_replay``."""
+
+    type: Literal["js"]
+    code: str
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+FetchActionStep = Union[
+    FetchClickAction,
+    FetchTypeAction,
+    FetchScrollDeltaAction,
+    FetchScrollToAction,
+    FetchWaitDurationAction,
+    FetchWaitSelectorAction,
+    FetchWaitStateAction,
+    FetchJsAction,
+]
+
+
+class FetchActionsOptions(BaseModel):
+    """Browser actions to run on the page before Web Fetch collects outputs."""
+
+    model_config = ConfigDict(populate_by_alias=True)
+
+    steps: Optional[List[FetchActionStep]] = Field(
+        default=None, serialization_alias="steps"
+    )
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+    mode: Optional[FetchActionsMode] = Field(default=None, serialization_alias="mode")

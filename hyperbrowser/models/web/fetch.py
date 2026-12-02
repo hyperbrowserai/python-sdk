@@ -6,6 +6,7 @@ from .common import (
     FetchBrowserOptions,
     FetchNavigationOptions,
     FetchCacheOptions,
+    FetchActionsOptions,
 )
 from .branding import BrandingProfile
 from hyperbrowser.models.consts import FetchStatus, FetchStealthMode
@@ -32,6 +33,46 @@ class FetchParams(BaseModel):
     cache: Optional[FetchCacheOptions] = Field(
         default=None, serialization_alias="cache"
     )
+    actions: Optional[FetchActionsOptions] = Field(
+        default=None, serialization_alias="actions"
+    )
+
+
+class FetchActionError(BaseModel):
+    model_config = ConfigDict(populate_by_alias=True)
+
+    name: Optional[str] = None
+    message: str
+
+
+class FetchActionFailure(BaseModel):
+    """A step that failed. Only reported in ``bestEffort`` mode."""
+
+    model_config = ConfigDict(populate_by_alias=True)
+
+    step_index: int = Field(alias="stepIndex")
+    step: Dict[str, Any]
+    page_url_at_failure: Optional[str] = Field(default=None, alias="pageUrlAtFailure")
+    timeout_ms_applied: int = Field(alias="timeoutMsApplied")
+    timed_out: bool = Field(alias="timedOut")
+    error: FetchActionError
+
+
+class FetchActionResult(BaseModel):
+    """The value returned by a ``js`` step."""
+
+    model_config = ConfigDict(populate_by_alias=True)
+
+    step_index: int = Field(alias="stepIndex")
+    value: Any = None
+
+
+class FetchActionReplay(BaseModel):
+    model_config = ConfigDict(populate_by_alias=True)
+
+    strict_mode: bool = Field(alias="strictMode")
+    failures: List[FetchActionFailure]
+    results: List[FetchActionResult]
 
 
 class FetchResponseData(BaseModel):
@@ -54,6 +95,9 @@ class FetchResponseData(BaseModel):
         default=None, alias="json", serialization_alias="json"
     )
     branding: Optional[BrandingProfile] = None
+    action_replay: Optional[FetchActionReplay] = Field(
+        default=None, alias="actionReplay"
+    )
 
 
 class FetchResponse(BaseModel):
