@@ -297,7 +297,7 @@ FetchActionStep = Union[
 class FetchActionsOptions(BaseModel):
     """Browser actions to run on the page before Web Fetch collects outputs."""
 
-    model_config = ConfigDict(populate_by_alias=True)
+    model_config = ConfigDict(populate_by_alias=True, extra="forbid")
 
     steps: Optional[List[FetchActionStep]] = Field(
         default=None, serialization_alias="steps"

@@ -314,6 +314,12 @@ def test_invalid_action_steps_are_rejected(step):
         FetchActionsOptions(steps=[step])
 
 
+@pytest.mark.parametrize("key", ["timeoutMs", "totalTimeoutMs", "continueOnError"])
+def test_unknown_actions_keys_are_rejected(key):
+    with pytest.raises(ValidationError):
+        FetchActionsOptions(**{key: 1})
+
+
 def test_invalid_actions_mode_is_rejected():
     with pytest.raises(ValidationError):
         FetchActionsOptions(mode="lenient")
