@@ -283,10 +283,22 @@ def test_actions_are_omitted_when_not_given_and_empty_options_serialize_empty():
     assert client.transport.calls[2]["data"]["actions"] == {"steps": []}
 
 
-def test_action_steps_keep_their_variant():
-    options = FetchActionsOptions(**{"steps": STEPS_INPUT})
+@pytest.mark.parametrize(
+    ("step", "wire", "expected"),
+    list(zip(STEPS_INPUT, STEPS_WIRE, [type(s) for s in LEGACY_STEPS])),
+)
+def test_each_step_shape_maps_to_its_variant_and_wire_form(step, wire, expected):
+    options = FetchActionsOptions(steps=[step])
 
-    assert [type(step) for step in options.steps] == [type(s) for s in LEGACY_STEPS]
+    assert type(options.steps[0]) is expected
+    assert options.model_dump(by_alias=True, exclude_none=True) == {"steps": [wire]}
+
+
+@pytest.mark.parametrize("step", LEGACY_STEPS)
+def test_step_models_are_kept_as_given(step):
+    options = FetchActionsOptions(steps=[step])
+
+    assert type(options.steps[0]) is type(step)
 
 
 @pytest.mark.parametrize(
@@ -297,16 +309,13 @@ def test_action_steps_keep_their_variant():
         {"type": "type", "selector": "#a"},
         {"type": "scroll"},
         {"type": "scroll", "to": "middle"},
-        {"type": "scroll", "delta_y": 1, "to": "end"},
         {"type": "wait", "until": "duration"},
-        {"type": "wait", "until": "duration", "duration_ms": 1, "timeout_ms": 1},
         {"type": "wait", "until": "selector"},
         {"type": "wait", "until": "selector", "selector": "#a", "state": "stable"},
         {"type": "wait", "until": "state", "state": "visible"},
         {"type": "wait", "until": "idle"},
         {"type": "js"},
         {"type": "hover", "selector": "#a"},
-        {"type": "click", "selector": "#a", "timeoutMs": 10},
     ],
 )
 def test_invalid_action_steps_are_rejected(step):

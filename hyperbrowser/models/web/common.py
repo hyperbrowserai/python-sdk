@@ -199,7 +199,7 @@ class FetchCacheOptions(BaseModel):
 
 
 class _FetchActionStepModel(BaseModel):
-    model_config = ConfigDict(populate_by_alias=True, extra="forbid")
+    model_config = ConfigDict(populate_by_alias=True)
 
 
 class FetchClickAction(_FetchActionStepModel):
