@@ -322,6 +322,16 @@ class WebSearchParams(TypedDict, total=False):
 
 
 __all__ = [
+    "FetchActionStep",
+    "FetchActionsOptions",
+    "FetchClickAction",
+    "FetchJsAction",
+    "FetchScrollDeltaAction",
+    "FetchScrollToAction",
+    "FetchTypeAction",
+    "FetchWaitDurationAction",
+    "FetchWaitSelectorAction",
+    "FetchWaitStateAction",
     "FetchBrowserLocationOptions",
     "FetchBrowserOptions",
     "FetchCacheOptions",
