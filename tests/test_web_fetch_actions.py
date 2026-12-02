@@ -416,3 +416,42 @@ def test_fetch_response_without_action_replay_still_parses():
     )
 
     assert response.data.action_replay is None
+
+
+def test_sparse_action_replay_parses_without_losing_page_data():
+    response = FetchResponse(
+        **{
+            "jobId": "job-1",
+            "status": "completed",
+            "data": {
+                "markdown": "# Title",
+                "actionReplay": {
+                    "failures": [{"stepIndex": 1, "error": {}}, {}],
+                    "results": [{}, {"stepIndex": 2}],
+                },
+            },
+        }
+    )
+
+    assert response.data.markdown == "# Title"
+    replay = response.data.action_replay
+    assert replay.strict_mode is None
+    first, second = replay.failures
+    assert first.step_index == 1
+    assert first.error.message is None
+    assert first.step is None
+    assert first.timeout_ms_applied is None
+    assert first.timed_out is None
+    assert second.error is None
+    assert replay.results[0].step_index is None
+    assert replay.results[1].value is None
+
+    empty = FetchResponse(
+        **{
+            "jobId": "job-1",
+            "status": "completed",
+            "data": {"markdown": "# Title", "actionReplay": {}},
+        }
+    )
+    assert empty.data.action_replay.failures is None
+    assert empty.data.action_replay.results is None

@@ -42,7 +42,7 @@ class FetchActionError(BaseModel):
     model_config = ConfigDict(populate_by_alias=True)
 
     name: Optional[str] = None
-    message: str
+    message: Optional[str] = None
 
 
 class FetchActionFailure(BaseModel):
@@ -50,12 +50,12 @@ class FetchActionFailure(BaseModel):
 
     model_config = ConfigDict(populate_by_alias=True)
 
-    step_index: int = Field(alias="stepIndex")
-    step: Dict[str, Any]
+    step_index: Optional[int] = Field(default=None, alias="stepIndex")
+    step: Optional[Dict[str, Any]] = None
     page_url_at_failure: Optional[str] = Field(default=None, alias="pageUrlAtFailure")
-    timeout_ms_applied: int = Field(alias="timeoutMsApplied")
-    timed_out: bool = Field(alias="timedOut")
-    error: FetchActionError
+    timeout_ms_applied: Optional[int] = Field(default=None, alias="timeoutMsApplied")
+    timed_out: Optional[bool] = Field(default=None, alias="timedOut")
+    error: Optional[FetchActionError] = None
 
 
 class FetchActionResult(BaseModel):
@@ -63,16 +63,16 @@ class FetchActionResult(BaseModel):
 
     model_config = ConfigDict(populate_by_alias=True)
 
-    step_index: int = Field(alias="stepIndex")
+    step_index: Optional[int] = Field(default=None, alias="stepIndex")
     value: Any = None
 
 
 class FetchActionReplay(BaseModel):
     model_config = ConfigDict(populate_by_alias=True)
 
-    strict_mode: bool = Field(alias="strictMode")
-    failures: List[FetchActionFailure]
-    results: List[FetchActionResult]
+    strict_mode: Optional[bool] = Field(default=None, alias="strictMode")
+    failures: Optional[List[FetchActionFailure]] = None
+    results: Optional[List[FetchActionResult]] = None
 
 
 class FetchResponseData(BaseModel):
