@@ -579,7 +579,12 @@ class CreateSessionParams(BaseModel):
         default=None, serialization_alias="operatingSystems"
     )
     device: Optional[List[Literal["desktop", "mobile"]]] = Field(default=None)
+    """Deprecated: the session API ignores this option. Use `operating_systems`
+    for fingerprint OS and `screen` for dimensions."""
     platform: Optional[List[Platform]] = Field(default=None)
+    """Deprecated: the session API ignores this option; it does not switch
+    browser engines. Use `operating_systems` for fingerprint OS and `screen`
+    for dimensions."""
     locales: List[ISO639_1] = Field(default=["en"])
     screen: Optional[ScreenConfig] = Field(default=None)
     solve_captchas: bool = Field(default=False, serialization_alias="solveCaptchas")

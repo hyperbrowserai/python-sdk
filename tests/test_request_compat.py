@@ -58,6 +58,23 @@ def test_mapping_and_legacy_model_produce_identical_session_payloads():
     }
 
 
+def test_deprecated_session_fingerprint_options_keep_their_wire_format():
+    mapping = {
+        "device": ["desktop", "mobile"],
+        "platform": ["chrome", "firefox", "safari", "edge"],
+        "operating_systems": ["macos"],
+        "screen": {"width": 1440, "height": 900},
+    }
+    legacy = CreateSessionParams(**mapping)
+    payload = dump_request(mapping, CreateSessionParams)
+
+    assert payload == dump_request(legacy, CreateSessionParams)
+    assert payload["device"] == mapping["device"]
+    assert payload["platform"] == mapping["platform"]
+    assert payload["operatingSystems"] == mapping["operating_systems"]
+    assert payload["screen"] == mapping["screen"]
+
+
 def test_mapping_normalization_does_not_mutate_nested_open_mappings():
     mapping = {
         "task": "log in",
