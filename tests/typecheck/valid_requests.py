@@ -322,6 +322,8 @@ def valid_sync_requests(client: Hyperbrowser) -> None:
     )
 
     client.sessions.create(LegacyCreateSessionParams(use_stealth=True, region="us"))
+    client.sessions.create({"locales": ["fr", "de"]})
+    client.sessions.create(LegacyCreateSessionParams(locales=["fr", "de"]))
     client.web.fetch(LegacyFetchParams(url="https://example.com"))
     client.sessions.update_profile_params(
         "session_123",

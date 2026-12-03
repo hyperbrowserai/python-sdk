@@ -494,6 +494,7 @@ OperatingSystem = Literal["windows", "android", "macos", "linux", "ios"]
 
 Platform = Literal["chrome", "firefox", "safari", "edge"]
 
+# Deprecated: only used by the ignored CreateSessionParams.locales option.
 ISO639_1 = Literal[
     "aa",
     "ab",

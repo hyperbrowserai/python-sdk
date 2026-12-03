@@ -581,6 +581,8 @@ class CreateSessionParams(BaseModel):
     device: Optional[List[Literal["desktop", "mobile"]]] = Field(default=None)
     platform: Optional[List[Platform]] = Field(default=None)
     locales: List[ISO639_1] = Field(default=["en"])
+    """Deprecated: the session API ignores this option. Browser language is
+    not currently configurable."""
     screen: Optional[ScreenConfig] = Field(default=None)
     solve_captchas: bool = Field(default=False, serialization_alias="solveCaptchas")
     solver_type: Optional[CaptchaSolverType] = Field(

@@ -158,7 +158,11 @@ SessionCredentialInput: TypeAlias = Union[
 
 
 class CreateSessionParams(TypedDict, total=False):
-    """Configuration for creating a browser session."""
+    """Configuration for creating a browser session.
+
+    The session API ignores the deprecated `locales` option. Browser language
+    is not currently configurable.
+    """
 
     enable_web_mcp: Optional[bool]
     web_bot_auth: Optional[Union[bool, WebBotAuthParams]]

@@ -58,6 +58,18 @@ def test_mapping_and_legacy_model_produce_identical_session_payloads():
     }
 
 
+@pytest.mark.parametrize(
+    ("mapping", "locales"),
+    [({}, ["en"]), ({"locales": []}, []), ({"locales": ["fr", "de"]}, ["fr", "de"])],
+)
+def test_deprecated_session_locales_keep_their_wire_format(mapping, locales):
+    legacy = CreateSessionParams(**mapping)
+    payload = dump_request(mapping, CreateSessionParams)
+
+    assert payload == dump_request(legacy, CreateSessionParams)
+    assert payload["locales"] == locales
+
+
 def test_mapping_normalization_does_not_mutate_nested_open_mappings():
     mapping = {
         "task": "log in",
