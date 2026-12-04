@@ -255,3 +255,63 @@ def test_file_pair_sequence_replayability():
     assert is_request_replayable((("file", b"one"), ("extra", b"two")))
     assert is_request_replayable([("file", b"one"), ("extra", b"two")])
     assert not is_request_replayable({"file": FileLike()})
+
+
+def test_secrets_control_requests_include_auth_and_oauth_refresh(
+    auth_home, monkeypatch
+):
+    write_session(auth_home, access_token="old-access")
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(
+            (
+                request.method,
+                request.url.path,
+                request.headers.get("x-api-key"),
+                request.headers.get("authorization"),
+            )
+        )
+        if request.url.path == "/oauth/token":
+            return httpx.Response(
+                200,
+                json={"access_token": "new-access", "expires_in": 3600},
+            )
+        if (
+            request.url.path == "/api/secrets/public-key"
+            and request.headers.get("authorization") == "Bearer old-access"
+        ):
+            return httpx.Response(401, json={"message": "unauthorized"})
+        return httpx.Response(
+            200,
+            json={
+                "kid": "k1",
+                "alg": "RSA-OAEP-256",
+                "enc": "A256GCM",
+                "jwk": {"kty": "RSA", "n": "abc", "e": "AQAB"},
+            },
+        )
+
+    _patch_httpx_client(monkeypatch, handler)
+    api_key_client = Hyperbrowser(
+        api_key="secrets-key", base_url="https://api.example"
+    )
+    try:
+        key = api_key_client.secrets.get_public_key()
+        assert key.kid == "k1"
+    finally:
+        api_key_client.close()
+
+    oauth_client = Hyperbrowser()
+    try:
+        key = oauth_client.secrets.get_public_key()
+        assert key.kid == "k1"
+    finally:
+        oauth_client.close()
+
+    assert seen == [
+        ("GET", "/api/secrets/public-key", "secrets-key", None),
+        ("GET", "/api/secrets/public-key", None, "Bearer old-access"),
+        ("POST", "/oauth/token", None, None),
+        ("GET", "/api/secrets/public-key", None, "Bearer new-access"),
+    ]

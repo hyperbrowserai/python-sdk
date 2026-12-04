@@ -17,7 +17,7 @@ from hyperbrowser.models.consts import (
 
 SessionStatus = Literal["active", "closed", "error", "close-error"]
 BrowserMemorySize = Literal["small", "medium", "large"]
-CaptchaSolverType = Literal["visual"]
+CaptchaSolverType = Union[Literal["visual"], str]
 CaptchaEvaluationType = Literal[
     "turnstile",
     "cloudflare-challenge",
@@ -60,6 +60,21 @@ class SessionProfile(BaseModel):
         alias="persistNetworkCache",
         serialization_alias="persistNetworkCache",
     )
+
+
+class SessionWebBotAuth(BaseModel):
+    """
+    How a session signs its requests with Web Bot Auth.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    signature_agent: str = Field(alias="signatureAgent")
+    """The identity the session signs as, e.g. "https://www.hyperbrowser.ai"."""
+    only_domains: Optional[List[str]] = Field(default=None, alias="onlyDomains")
+    """Present when signing is limited to these hostnames and their subdomains."""
 
 
 class UpdateSessionProfileParams(BaseModel):
@@ -129,6 +144,10 @@ class SessionLaunchState(BaseModel):
         populate_by_alias=True,
     )
 
+    enable_web_mcp: Optional[bool] = Field(default=None, alias="enableWebMcp")
+    web_bot_auth: Optional[SessionWebBotAuth] = Field(default=None, alias="webBotAuth")
+    """Present only for a session that signs its requests with Web Bot Auth."""
+
     use_ultra_stealth: Optional[bool] = Field(default=None, alias="useUltraStealth")
     use_stealth: Optional[bool] = Field(default=None, alias="useStealth")
     use_proxy: Optional[bool] = Field(default=None, alias="useProxy")
@@ -176,6 +195,15 @@ class SessionLaunchState(BaseModel):
     disable_post_quantum_key_agreement: Optional[bool] = Field(
         default=None, alias="disablePostQuantumKeyAgreement"
     )
+    disable_software_webgl: Optional[bool] = Field(
+        default=None, alias="disableSoftwareWebGL"
+    )
+    enable_webgl_fingerprinting: Optional[bool] = Field(
+        default=None, alias="enableWebglFingerprinting"
+    )
+    """Deprecated and discontinued: WebGL fingerprinting was removed from the
+    browser and the server ignores this option. Kept so existing code that
+    sets or reads it keeps working."""
 
 
 class SessionCreditBreakdown(BaseModel):
@@ -234,6 +262,64 @@ class Session(BaseModel):
         return value
 
 
+class SessionCredential(BaseModel):
+    """A secret attached to a session at creation, which fills may type."""
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    id: str
+    name: str
+
+
+class SessionVault(BaseModel):
+    """A vault attached to a session at creation. Fills read its entries as
+    they are when the fill runs."""
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    id: str
+    name: str
+
+
+class SessionCredentialSecret(BaseModel):
+    """Attaches a secret, by name, to a new session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    secret: str
+
+
+class SessionCredentialVault(BaseModel):
+    """Attaches the secrets of a stored vault, by name, to a new session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vault: str
+
+
+class SessionCredentialOnePassword(BaseModel):
+    """Attaches an ``op_token`` secret, by name, to a new session: fills may
+    then type 1Password fields it can read (``one_password`` in
+    ``sessions.credentials.fill()``). Sent as ``{"onePassword": name}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    one_password: str = Field(serialization_alias="onePassword")
+
+
+# A plain secret name is shorthand for SessionCredentialSecret.
+SessionCredentialInput = Union[
+    str,
+    SessionCredentialSecret,
+    SessionCredentialVault,
+    SessionCredentialOnePassword,
+]
+
+
 class SessionDetail(Session):
     """
     Detailed session information including websocket endpoint.
@@ -251,6 +337,11 @@ class SessionDetail(Session):
     live_url: str = Field(alias="liveUrl")
     live_domain: Optional[str] = Field(alias="liveDomain", default=None)
     token: str = Field(alias="token")
+    credentials: Optional[List[SessionCredential]] = Field(
+        default=None, alias="credentials"
+    )
+    # The vaults attached at creation, by reference.
+    vaults: Optional[List[SessionVault]] = Field(default=None, alias="vaults")
 
 
 class SessionGetParams(BaseModel):
@@ -402,6 +493,40 @@ class StartSessionFromSnapshotParams(BaseModel):
     snapshot_id: str = Field(serialization_alias="snapshotId")
 
 
+class WebBotAuthParams(BaseModel):
+    """
+    Limits Web Bot Auth signing to some hosts.
+    """
+
+    # An unknown key (such as "onlyDomains") is an error rather than dropped:
+    # dropping it would sign requests to every host.
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    only_domains: Optional[List[str]] = Field(
+        default=None, serialization_alias="onlyDomains"
+    )
+    """Sign only requests to these hostnames (e.g. "example.com") and their
+    subdomains. No scheme, port or path; at most 50.
+    """
+
+
+class ProxyRoute(BaseModel):
+    """
+    Sends traffic for matching hosts through the session's proxy or straight out.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    match: Union[str, List[str]]
+    """A hostname, "*.example.com" (subdomains, not example.com itself) or "*"
+    (every host), or a list of them.
+    """
+    proxy: Literal["direct", "default"]
+    """Where the traffic goes: "direct" sends it straight out of the browser's
+    machine, and "default" sends it through the session's proxy.
+    """
+
+
 class CreateSessionParams(BaseModel):
     """
     Parameters for creating a new browser session.
@@ -410,6 +535,28 @@ class CreateSessionParams(BaseModel):
     model_config = ConfigDict(
         populate_by_alias=True,
     )
+
+    enable_web_mcp: Optional[bool] = Field(
+        default=None, serialization_alias="enableWebMcp"
+    )
+    web_bot_auth: Optional[Union[bool, WebBotAuthParams]] = Field(
+        default=None, serialization_alias="webBotAuth"
+    )
+    """Sign the session's requests with Web Bot Auth so websites can verify they
+    come from Hyperbrowser. Pass WebBotAuthParams(only_domains=[...]) to sign only
+    for those hosts. Requires Web Bot Auth to be enabled for your team; works for
+    sessions and agent tasks, and cannot be combined with use_ultra_stealth or
+    start_from_snapshot.
+    """
+    proxy_routes: Optional[List[ProxyRoute]] = Field(
+        default=None, serialization_alias="proxyRoutes"
+    )
+    """Choose, per host, whether the session's traffic goes through its proxy or
+    straight out. The first route that matches a host decides; hosts that no
+    route matches use the proxy. Requires use_proxy and proxy routes to be
+    enabled for your team, only applies when creating a session, and cannot be
+    combined with allow_internet_access=False, allow_out or deny_out.
+    """
 
     use_ultra_stealth: bool = Field(
         default=False, serialization_alias="useUltraStealth"
@@ -520,6 +667,15 @@ class CreateSessionParams(BaseModel):
     disable_post_quantum_key_agreement: Optional[bool] = Field(
         default=None, serialization_alias="disablePostQuantumKeyAgreement"
     )
+    disable_software_webgl: Optional[bool] = Field(
+        default=None, serialization_alias="disableSoftwareWebGL"
+    )
+    enable_webgl_fingerprinting: Optional[bool] = Field(
+        default=None, serialization_alias="enableWebglFingerprinting"
+    )
+    """Deprecated and discontinued: WebGL fingerprinting was removed from the
+    browser and the server ignores this option. Kept so existing code that
+    sets or reads it keeps working."""
     browser_memory_size: Optional[BrowserMemorySize] = Field(
         default=None, serialization_alias="browserMemorySize"
     )
@@ -527,6 +683,27 @@ class CreateSessionParams(BaseModel):
         default=None,
         serialization_alias="startFromSnapshot",
     )
+    credentials: Optional[List[SessionCredentialInput]] = Field(
+        default=None, serialization_alias="credentials"
+    )
+    """Up to 20 secrets (by name, or ``{"secret": name}``), vaults
+    (``{"vault": name}``) or op_token secrets (``{"one_password": name}``)
+    that ``sessions.credentials.fill()`` may type into this session's pages.
+    A vault attaches the secrets its entries hold now; an op_token lets fills
+    type the 1Password fields it can read. Secrets need allowed origins to be
+    filled, and can only be attached when the session is created."""
+
+
+class GetActiveSessionsCountResponse(BaseModel):
+    """
+    Response containing the active sessions count.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    active_sessions_count: int = Field(alias="activeSessionsCount")
 
 
 class CreateSessionSnapshotResponse(BaseModel):

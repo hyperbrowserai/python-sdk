@@ -454,8 +454,11 @@ def test_refresh_without_expires_in_does_not_keep_old_expiry(auth_home, monkeypa
         access_token="expired-access",
         expiry=old_expiry,
     )
+    refresh_calls = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal refresh_calls
+        refresh_calls += 1
         return httpx.Response(
             200,
             json={
@@ -477,6 +480,7 @@ def test_refresh_without_expires_in_does_not_keep_old_expiry(auth_home, monkeypa
     assert saved["expiry"] == ""
     headers_again, _ = auth.authorize_headers()
     assert headers_again == {"authorization": "Bearer no-expiry-access"}
+    assert refresh_calls == 1
 
 
 def test_rotated_refresh_token_without_expires_in_clears_old_expiry(
@@ -679,3 +683,44 @@ def test_refresh_timeout_is_independent_of_lock_timeout(auth_home, monkeypatch):
     auth.authorize_headers()
     assert seen
     assert seen[0] == DEFAULT_OAUTH_REFRESH_TIMEOUT_S
+
+
+@pytest.mark.parametrize(
+    "configured_base_url",
+    [
+        "https://proxy.example.com/hb",
+        "https://proxy.example.com/hb/",
+        "https://proxy.example.com/hb/api",
+        "https://proxy.example.com/hb/api/",
+    ],
+)
+def test_custom_base_url_with_path_prefix_preserves_prefix_for_oauth_token(
+    auth_home, monkeypatch, configured_base_url
+):
+    write_session(
+        auth_home,
+        base_url="https://proxy.example.com/hb",
+        access_token="expired-access",
+        expiry=_expiry(minutes=-5),
+    )
+    monkeypatch.setenv("HYPERBROWSER_BASE_URL", configured_base_url)
+    seen_urls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        return httpx.Response(
+            200,
+            json={"access_token": "prefixed-access", "expires_in": 3600},
+        )
+
+    _patch_httpx_client(monkeypatch, handler)
+    client = Hyperbrowser()
+    try:
+        assert client.config.base_url == "https://proxy.example.com/hb"
+        headers, token = client.auth.authorize_headers()
+    finally:
+        client.close()
+
+    assert headers == {"authorization": "Bearer prefixed-access"}
+    assert token == "prefixed-access"
+    assert seen_urls == ["https://proxy.example.com/hb/oauth/token"]

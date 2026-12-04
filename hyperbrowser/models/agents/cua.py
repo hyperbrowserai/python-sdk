@@ -4,7 +4,7 @@ from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..consts import CuaLlm
+from ..consts import CuaLlm, CuaReasoningEffort
 from ..session import CreateSessionParams
 
 CuaTaskStatus = Literal["pending", "running", "completed", "failed", "stopped"]
@@ -13,6 +13,18 @@ CuaTaskStatus = Literal["pending", "running", "completed", "failed", "stopped"]
 class CuaApiKeys(BaseModel):
     """
     API keys for the CUA task.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    openai: Optional[str] = Field(default=None, serialization_alias="openai")
+
+
+class CuaBaseUrls(BaseModel):
+    """
+    Provider base URLs for the CUA task.
     """
 
     model_config = ConfigDict(
@@ -33,6 +45,9 @@ class StartCuaTaskParams(BaseModel):
 
     task: str
     llm: Optional[CuaLlm] = Field(default=None, serialization_alias="llm")
+    reasoning_effort: Optional[CuaReasoningEffort] = Field(
+        default=None, serialization_alias="reasoningEffort"
+    )
     session_id: Optional[str] = Field(default=None, serialization_alias="sessionId")
     max_failures: Optional[int] = Field(default=None, serialization_alias="maxFailures")
     max_steps: Optional[int] = Field(default=None, serialization_alias="maxSteps")
@@ -46,6 +61,9 @@ class StartCuaTaskParams(BaseModel):
         default=None, serialization_alias="useCustomApiKeys"
     )
     api_keys: Optional[CuaApiKeys] = Field(default=None, serialization_alias="apiKeys")
+    base_urls: Optional[CuaBaseUrls] = Field(
+        default=None, serialization_alias="baseUrls"
+    )
     use_computer_action: Optional[bool] = Field(
         default=None, serialization_alias="useComputerAction"
     )

@@ -11,7 +11,14 @@ from pydantic import (
 )
 
 from ._parsers import _parse_optional_int
+from .secret import (
+    OnePasswordSource,
+    SandboxResolvedSecret,
+    SecretReference,
+    normalize_secret_references,
+)
 from .session import SessionLaunchState, SessionStatus
+from .vault import VaultReference
 
 SandboxStatus = SessionStatus
 SandboxRegion = Literal[
@@ -38,7 +45,12 @@ SandboxFileReadFormat = Literal["text", "bytes", "blob", "stream"]
 SandboxFileWatchRoute = Literal["ws", "stream"]
 SandboxFileSystemEventType = Literal["chmod", "create", "remove", "rename", "write"]
 SandboxVolumeMountType = Literal["rw", "ro"]
-SandboxImageBuildInputFormat = Literal["rootfs_export_tar_gz"]
+SandboxImageBuildInputFormat = Literal[
+    "rootfs_export_tar_gz",
+    "dockerfile_context_tar_gz",
+    "dockerfile_context_manifest_v1",
+    "docker_image_manifest_v1",
+]
 SandboxImageBuildSourcePlatform = Literal["linux/amd64"]
 SandboxImageBuildStatus = Literal[
     "awaiting_upload",
@@ -156,6 +168,9 @@ class Sandbox(SandboxBaseModel):
         alias="exposedPorts",
     )
     network: Optional[SandboxNetworkPolicy] = None
+    # Secrets were delivered into the sandbox, or it was restored from a
+    # snapshot that may hold them.
+    contains_secrets: bool = Field(default=False, alias="containsSecrets")
 
     @field_validator(
         "end_time",
@@ -177,6 +192,11 @@ class Sandbox(SandboxBaseModel):
 class SandboxDetail(Sandbox):
     token: Optional[str] = None
     token_expires_at: Optional[datetime] = Field(default=None, alias="tokenExpiresAt")
+    # On a create with ``secrets`` or ``vault``: what each variable of the
+    # startup command received. Never values.
+    startup_secrets: Optional[List[SandboxResolvedSecret]] = Field(
+        default=None, alias="startupSecrets"
+    )
 
     @field_validator("token_expires_at", mode="before")
     @classmethod
@@ -234,6 +254,23 @@ class CreateSandboxParams(_SandboxLaunchCommonParams):
     disk_mib: Optional[int] = Field(
         default=None, ge=1, serialization_alias="diskSizeMiB"
     )
+    # Environment variable name to secret, delivered to the image's startup
+    # command only.
+    secrets: Optional[Dict[str, SecretReference]] = None
+    # A vault, by name, whose entries are delivered to the startup command;
+    # ``secrets`` are merged over it. A vault with customer-protected entries
+    # is passed as the reference ``vaults.unwrap()`` returns.
+    vault: Optional[Union[str, VaultReference]] = None
+    # Fields of a 1Password vault, delivered to the startup command. A
+    # variable here may not also come from ``vault`` or ``secrets``.
+    one_password: Optional[OnePasswordSource] = Field(
+        default=None, serialization_alias="onePassword"
+    )
+
+    @field_validator("secrets", mode="before")
+    @classmethod
+    def normalize_secrets(cls, value):
+        return normalize_secret_references(value)
 
     @model_validator(mode="after")
     def validate_launch_source(self):
@@ -253,6 +290,13 @@ class CreateSandboxParams(_SandboxLaunchCommonParams):
         ):
             raise ValueError(
                 "cpu, memory_mib, and disk_mib are only supported for image launches"
+            )
+        if self.snapshot_name and (
+            self.secrets or self.vault is not None or self.one_password is not None
+        ):
+            raise ValueError(
+                "secrets, vault and one_password are only supported for image "
+                "launches; snapshots don't run a startup command"
             )
         return self
 
@@ -284,6 +328,7 @@ class SandboxImageInit(SandboxBaseModel):
     env: Optional[Dict[str, str]] = None
     command: Optional[str] = None
     args: Optional[List[str]] = None
+    working_dir: Optional[str] = Field(default=None, alias="workingDir")
 
 
 class SandboxImageListParams(SandboxBaseModel):
@@ -300,6 +345,7 @@ class SandboxImageSummary(SandboxBaseModel):
     source: Optional[str] = None
     image_init: Optional[SandboxImageInit] = Field(default=None, alias="imageInit")
     uploaded: bool
+    ready: Optional[bool] = None
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
 
@@ -325,6 +371,8 @@ class SandboxSnapshotSummary(SandboxBaseModel):
     compatibility_tag: Optional[str] = Field(default=None, alias="compatibilityTag")
     metadata: Dict[str, object]
     uploaded: bool
+    # The snapshot's memory may hold secrets.
+    contains_secrets: bool = Field(default=False, alias="containsSecrets")
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
 
@@ -374,14 +422,87 @@ class SandboxMemorySnapshotResult(SandboxBaseModel):
     image_namespace: str = Field(alias="imageNamespace")
 
 
+class SandboxBuildContextBundle(SandboxBaseModel):
+    sha256: str
+    size_bytes: int = Field(serialization_alias="sizeBytes")
+    uncompressed_size_bytes: int = Field(serialization_alias="uncompressedSizeBytes")
+    entry_count: int = Field(serialization_alias="entryCount")
+
+
+class SandboxBuildContextManifest(SandboxBaseModel):
+    version: Literal[1] = 1
+    dockerfile_path: str = Field(serialization_alias="dockerfilePath")
+    context_mode: Literal["sparse", "full"] = Field(serialization_alias="contextMode")
+    fallback_reason: Optional[str] = Field(
+        default=None,
+        serialization_alias="fallbackReason",
+    )
+    bundles: List[SandboxBuildContextBundle]
+
+
+class SandboxDockerImageConfig(SandboxBaseModel):
+    sha256: str
+    size_bytes: int = Field(serialization_alias="sizeBytes")
+    data_base64: str = Field(serialization_alias="dataBase64")
+
+
+class SandboxDockerImageLayer(SandboxBaseModel):
+    sha256: str
+    size_bytes: int = Field(serialization_alias="sizeBytes")
+
+
+class SandboxDockerImageManifest(SandboxBaseModel):
+    version: Literal[1] = 1
+    image_digest: str = Field(serialization_alias="imageDigest")
+    descriptor: Optional[SandboxDockerImageConfig] = None
+    config: SandboxDockerImageConfig
+    layers: List[SandboxDockerImageLayer]
+
+
 class CreateSandboxImageBuildParams(SandboxBaseModel):
     image_name: str = Field(serialization_alias="imageName")
     input_sha256: str = Field(serialization_alias="inputSha256")
     input_size_bytes: int = Field(serialization_alias="inputSizeBytes")
+    builder_cpus: Optional[int] = Field(default=None, ge=1, serialization_alias="vcpus")
+    builder_memory_mib: Optional[int] = Field(
+        default=None, ge=1, serialization_alias="memMiB"
+    )
+    builder_scratch_mib: Optional[int] = Field(
+        default=None, ge=1, serialization_alias="scratchMiB"
+    )
     input_format: Optional[SandboxImageBuildInputFormat] = Field(
         default=None,
         serialization_alias="inputFormat",
     )
+    source_platform: Optional[SandboxImageBuildSourcePlatform] = Field(
+        default=None,
+        serialization_alias="sourcePlatform",
+    )
+    image_config_user: Optional[str] = Field(
+        default=None,
+        serialization_alias="imageConfigUser",
+    )
+    image_init: Optional[SandboxImageInit] = Field(
+        default=None,
+        serialization_alias="imageInit",
+    )
+    dockerfile_path: Optional[str] = Field(
+        default=None,
+        serialization_alias="dockerfilePath",
+    )
+    context_manifest: Optional[SandboxBuildContextManifest] = Field(
+        default=None,
+        serialization_alias="contextManifest",
+    )
+    docker_image_manifest: Optional[SandboxDockerImageManifest] = Field(
+        default=None,
+        serialization_alias="dockerImageManifest",
+    )
+
+
+class ReuseSandboxDockerImageParams(SandboxBaseModel):
+    image_name: str = Field(serialization_alias="imageName")
+    source_image_digest: str = Field(serialization_alias="sourceImageDigest")
     source_platform: Optional[SandboxImageBuildSourcePlatform] = Field(
         default=None,
         serialization_alias="sourcePlatform",
@@ -406,6 +527,7 @@ class CompleteSandboxImageBuildParams(SandboxBaseModel):
 
 
 class SandboxImageBuildUpload(SandboxBaseModel):
+    sha256: Optional[str] = None
     url: str
     method: str
     headers: Dict[str, str]
@@ -442,9 +564,28 @@ class SandboxImageBuild(SandboxBaseModel):
         return _parse_optional_datetime(value)
 
 
+class SandboxImageBuildResolution(SandboxBaseModel):
+    """The result of resolving content-derived image inputs.
+
+    image_id is populated only for a ready image. With wait=False, build
+    identifies the submitted or joined build, which the caller can poll later.
+    """
+
+    outcome: Literal["reused", "joined", "created"]
+    image_name: str
+    image_id: Optional[str] = None
+    build: Optional[SandboxImageBuild] = None
+
+
 class SandboxImageBuildCreateResult(SandboxBaseModel):
     build: SandboxImageBuild
-    upload: SandboxImageBuildUpload
+    upload: Optional[SandboxImageBuildUpload] = None
+    uploads: List[SandboxImageBuildUpload] = Field(default_factory=list)
+
+
+class SandboxDockerImageReuseResult(SandboxBaseModel):
+    hit: bool
+    build: Optional[SandboxImageBuild] = None
 
 
 class SandboxImageBuildListParams(SandboxBaseModel):
@@ -465,6 +606,34 @@ class SandboxExecParams(SandboxBaseModel):
     timeout_sec: Optional[int] = None
     run_as: Optional[str] = Field(default=None, serialization_alias="runAs")
     use_shell: Optional[bool] = Field(default=None, serialization_alias="useShell")
+    # Environment variable name to secret. A start with secrets goes through
+    # the control API, which has the platform decrypt them in the sandbox.
+    secrets: Optional[Dict[str, SecretReference]] = None
+    # A vault, by name, whose entries become environment variables; ``secrets``
+    # are merged over it. Starts through the control API like ``secrets``. A
+    # vault with customer-protected entries is passed as the reference
+    # ``vaults.unwrap()`` returns.
+    vault: Optional[Union[str, VaultReference]] = None
+    # Fields of a 1Password vault as environment variables, resolved in the
+    # sandbox at start. A variable here may not also come from ``vault``,
+    # ``secrets`` or ``env``. Starts through the control API like ``secrets``.
+    one_password: Optional[OnePasswordSource] = Field(
+        default=None, serialization_alias="onePassword"
+    )
+
+    @field_validator("secrets", mode="before")
+    @classmethod
+    def normalize_secrets(cls, value):
+        return normalize_secret_references(value)
+
+    @property
+    def uses_secrets(self) -> bool:
+        """Whether the start delivers secrets, so goes through the control API."""
+        return (
+            bool(self.secrets)
+            or self.vault is not None
+            or self.one_password is not None
+        )
 
 
 class SandboxProcessSummary(SandboxBaseModel):
@@ -491,6 +660,8 @@ class SandboxProcessSummary(SandboxBaseModel):
 
 
 class SandboxProcessResult(SandboxBaseModel):
+    output_truncated: bool = False
+    last_seq: Optional[int] = None
     id: str
     status: SandboxProcessStatus
     exit_code: Optional[int] = Field(

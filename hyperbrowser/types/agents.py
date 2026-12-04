@@ -6,10 +6,17 @@ from hyperbrowser.models.consts import (
     BrowserUseLlm,
     BrowserUseVersion,
     ClaudeComputerUseLlm,
+    ClaudeComputerUseReasoningEffort,
     CuaLlm,
+    CuaReasoningEffort,
     GeminiComputerUseLlm,
+    GeminiComputerUseReasoningEffort,
     GrokComputerUseLlm,
     GrokReasoningEffort,
+    MetaComputerUseLlm,
+    MetaReasoningEffort,
+    JevComputerUseLlm,
+    JevTextLlm,
     HyperAgentLlm,
     HyperAgentVersion,
 )
@@ -64,6 +71,7 @@ class StartClaudeComputerUseTaskParams(TypedDict, total=False):
 
     task: Required[str]
     llm: Optional[ClaudeComputerUseLlm]
+    reasoning_effort: Optional[ClaudeComputerUseReasoningEffort]
     session_id: Optional[str]
     max_failures: Optional[int]
     max_steps: Optional[int]
@@ -85,6 +93,7 @@ class StartGeminiComputerUseTaskParams(TypedDict, total=False):
 
     task: Required[str]
     llm: Optional[GeminiComputerUseLlm]
+    reasoning_effort: Optional[GeminiComputerUseReasoningEffort]
     session_id: Optional[str]
     max_failures: Optional[int]
     max_steps: Optional[int]
@@ -117,8 +126,58 @@ class StartGrokComputerUseTaskParams(TypedDict, total=False):
     use_computer_action: Optional[bool]
 
 
+class MetaComputerUseApiKeys(TypedDict, total=False):
+    """Provider API keys for a Meta Computer Use task."""
+
+    meta: Optional[str]
+
+
+class StartMetaComputerUseTaskParams(TypedDict, total=False):
+    """Parameters for starting a Meta Computer Use task."""
+
+    task: Required[str]
+    llm: Optional[MetaComputerUseLlm]
+    reasoning_effort: Optional[MetaReasoningEffort]
+    session_id: Optional[str]
+    max_failures: Optional[int]
+    max_steps: Optional[int]
+    keep_browser_open: Optional[bool]
+    session_options: Optional[CreateSessionParams]
+    use_custom_api_keys: Optional[bool]
+    api_keys: Optional[MetaComputerUseApiKeys]
+    use_computer_action: Optional[bool]
+
+
+class JevComputerUseApiKeys(TypedDict, total=False):
+    """Provider API keys for a Jev Computer Use task."""
+
+    jev: Optional[str]
+    google: Optional[str]
+
+
+class StartJevComputerUseTaskParams(TypedDict, total=False):
+    """Parameters for starting a Jev Computer Use task."""
+
+    task: Required[str]
+    llm: Optional[JevComputerUseLlm]
+    text_llm: Optional[JevTextLlm]
+    session_id: Optional[str]
+    max_failures: Optional[int]
+    max_steps: Optional[int]
+    keep_browser_open: Optional[bool]
+    session_options: Optional[CreateSessionParams]
+    use_custom_api_keys: Optional[bool]
+    api_keys: Optional[JevComputerUseApiKeys]
+
+
 class CuaApiKeys(TypedDict, total=False):
     """Provider API keys for an OpenAI CUA task."""
+
+    openai: Optional[str]
+
+
+class CuaBaseUrls(TypedDict, total=False):
+    """Provider base URLs for an OpenAI CUA task."""
 
     openai: Optional[str]
 
@@ -128,6 +187,7 @@ class StartCuaTaskParams(TypedDict, total=False):
 
     task: Required[str]
     llm: Optional[CuaLlm]
+    reasoning_effort: Optional[CuaReasoningEffort]
     session_id: Optional[str]
     max_failures: Optional[int]
     max_steps: Optional[int]
@@ -135,6 +195,7 @@ class StartCuaTaskParams(TypedDict, total=False):
     session_options: Optional[CreateSessionParams]
     use_custom_api_keys: Optional[bool]
     api_keys: Optional[CuaApiKeys]
+    base_urls: Optional[CuaBaseUrls]
     use_computer_action: Optional[bool]
 
 
@@ -165,13 +226,18 @@ __all__ = [
     "BrowserUseApiKeys",
     "ClaudeComputerUseApiKeys",
     "CuaApiKeys",
+    "CuaBaseUrls",
     "GeminiComputerUseApiKeys",
     "GrokComputerUseApiKeys",
     "HyperAgentApiKeys",
+    "JevComputerUseApiKeys",
+    "MetaComputerUseApiKeys",
     "StartBrowserUseTaskParams",
     "StartClaudeComputerUseTaskParams",
     "StartCuaTaskParams",
     "StartGeminiComputerUseTaskParams",
     "StartGrokComputerUseTaskParams",
     "StartHyperAgentTaskParams",
+    "StartJevComputerUseTaskParams",
+    "StartMetaComputerUseTaskParams",
 ]

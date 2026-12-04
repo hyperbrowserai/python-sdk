@@ -1,6 +1,6 @@
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Union
 
-from typing_extensions import Required, TypedDict
+from typing_extensions import Required, TypeAlias, TypedDict
 
 from hyperbrowser.models.consts import (
     Country,
@@ -15,7 +15,7 @@ from hyperbrowser.models.consts import (
 
 SessionStatus = Literal["active", "closed", "error", "close-error"]
 BrowserMemorySize = Literal["small", "medium", "large"]
-CaptchaSolverType = Literal["visual"]
+CaptchaSolverType = Union[Literal["visual"], str]
 CaptchaEvaluationType = Literal[
     "turnstile",
     "cloudflare-challenge",
@@ -114,9 +114,55 @@ class StartSessionFromSnapshotParams(TypedDict):
     snapshot_id: str
 
 
+class WebBotAuthParams(TypedDict, total=False):
+    """Hosts to limit Web Bot Auth signing to: hostnames such as "example.com",
+    each also covering its subdomains."""
+
+    only_domains: List[str]
+
+
+class ProxyRoute(TypedDict):
+    """Sends traffic for matching hosts through the session's proxy ("default")
+    or straight out ("direct"). A pattern is a hostname, "*.example.com" or "*"."""
+
+    match: Union[str, List[str]]
+    proxy: Literal["direct", "default"]
+
+
+class SessionCredentialSecret(TypedDict):
+    """Attaches a secret, by name, to a new session."""
+
+    secret: str
+
+
+class SessionCredentialVault(TypedDict):
+    """Attaches the secrets of a stored vault, by name, to a new session."""
+
+    vault: str
+
+
+class SessionCredentialOnePassword(TypedDict):
+    """Attaches an ``op_token`` secret, by name, to a new session so fills
+    may type 1Password fields it can read. Sent as ``{"onePassword": name}``."""
+
+    one_password: str
+
+
+# A plain secret name is shorthand for {"secret": name}.
+SessionCredentialInput: TypeAlias = Union[
+    str,
+    SessionCredentialSecret,
+    SessionCredentialVault,
+    SessionCredentialOnePassword,
+]
+
+
 class CreateSessionParams(TypedDict, total=False):
     """Configuration for creating a browser session."""
 
+    enable_web_mcp: Optional[bool]
+    web_bot_auth: Optional[Union[bool, WebBotAuthParams]]
+    proxy_routes: Optional[List[ProxyRoute]]
     use_ultra_stealth: bool
     use_stealth: bool
     use_proxy: bool
@@ -164,8 +210,11 @@ class CreateSessionParams(TypedDict, total=False):
     live_view_ttl_seconds: Optional[int]
     replace_native_elements: Optional[bool]
     disable_post_quantum_key_agreement: Optional[bool]
+    disable_software_webgl: Optional[bool]
+    enable_webgl_fingerprinting: Optional[bool]  # Deprecated: ignored by the server
     browser_memory_size: Optional[BrowserMemorySize]
     start_from_snapshot: Optional[StartSessionFromSnapshotParams]
+    credentials: Optional[List[SessionCredentialInput]]
 
 
 class UpdateSessionSolveCaptchasParams(TypedDict, total=False):
@@ -186,6 +235,10 @@ class SessionEventLogListParams(TypedDict, total=False):
 
 
 __all__ = [
+    "SessionCredentialInput",
+    "SessionCredentialOnePassword",
+    "SessionCredentialSecret",
+    "SessionCredentialVault",
     "BrowserDevice",
     "BrowserMemorySize",
     "CaptchaEvaluationParams",
@@ -195,6 +248,7 @@ __all__ = [
     "CreateSessionParams",
     "CreateSessionProfile",
     "ImageCaptchaParam",
+    "ProxyRoute",
     "ScreenConfig",
     "SessionEventLogListParams",
     "SessionGetParams",
@@ -206,4 +260,5 @@ __all__ = [
     "UpdateSessionProxyParams",
     "UpdateSessionScreenParams",
     "UpdateSessionSolveCaptchasParams",
+    "WebBotAuthParams",
 ]

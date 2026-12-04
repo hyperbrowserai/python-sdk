@@ -1,6 +1,7 @@
 import asyncio
 import functools
 import json
+import math
 import os
 import re
 import tempfile
@@ -746,7 +747,12 @@ def _redact_refresh_error_details(payload: Any) -> Any:
 
 
 def _derive_expiry(value: object) -> Optional[str]:
-    if isinstance(value, (int, float)) and value > 0:
+    if (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(value)
+        and value > 0
+    ):
         return (
             datetime.now(timezone.utc) + timedelta(seconds=float(value))
         ).isoformat()

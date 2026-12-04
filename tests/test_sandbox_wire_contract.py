@@ -1,7 +1,14 @@
+import inspect
 import io
+import threading
+import warnings
+
 import httpx
 import pytest
 from types import SimpleNamespace
+
+from websockets.sync.client import connect as sync_ws_connect
+from websockets.sync.server import serve as sync_ws_serve
 import hyperbrowser.client.managers.async_manager.sandboxes.sandbox_terminal as async_terminal_module
 import hyperbrowser.client.managers.sync_manager.sandboxes.sandbox_terminal as sync_terminal_module
 
@@ -14,6 +21,7 @@ from hyperbrowser.client.managers.async_manager.sandboxes.sandbox_files import (
 )
 from hyperbrowser.client.managers.async_manager.sandboxes.sandbox_processes import (
     SandboxProcessesApi as AsyncSandboxProcessesApi,
+    SandboxProcessHandle as AsyncSandboxProcessHandle,
 )
 from hyperbrowser.client.managers.async_manager.sandboxes.sandbox_terminal import (
     SandboxTerminalApi as AsyncSandboxTerminalApi,
@@ -27,16 +35,21 @@ from hyperbrowser.client.managers.sync_manager.sandboxes.sandbox_files import (
 )
 from hyperbrowser.client.managers.sync_manager.sandboxes.sandbox_processes import (
     SandboxProcessesApi,
+    SandboxProcessHandle,
 )
 from hyperbrowser.client.managers.sync_manager.sandboxes.sandbox_terminal import (
     SandboxTerminalApi,
 )
-from hyperbrowser.client.managers.sandboxes.shared import _build_sandbox_exposed_url
+from hyperbrowser.client.managers.sandboxes.shared import (
+    SYNC_WEBSOCKET_CONNECT_OPTIONS,
+    _build_sandbox_exposed_url,
+)
 from hyperbrowser.exceptions import HyperbrowserError
 from hyperbrowser.models import (
     CompleteSandboxImageBuildParams,
     CreateSandboxParams,
     CreateSandboxImageBuildParams,
+    ReuseSandboxDockerImageParams,
     SandboxDetail,
     SandboxExposeParams,
     SandboxExecParams,
@@ -435,6 +448,8 @@ class RecordingHTTPClient:
 
         if url.endswith("/sandboxes"):
             payload = SANDBOX_LIST_PAYLOAD
+        elif url.endswith("/images/builds/reuse"):
+            payload = {"hit": True, "build": IMAGE_BUILD_RECORD}
         elif url.endswith("/images/builds"):
             payload = (
                 IMAGE_BUILD_LIST_PAYLOAD
@@ -536,6 +551,18 @@ class RecordingTransport:
             return MOVE_FILE_PAYLOAD
         raise AssertionError(f"Unexpected request path: {path}")
 
+    def stream_sse(
+        self, path, params=None, *, method="GET", json_body=None, on_open=None
+    ):
+        self.calls.append(
+            {"path": path, "method": method, "params": params, "json_body": json_body}
+        )
+        yield {"event": "started", "data": PROCESS_SUMMARY_PAYLOAD["process"]}
+        yield {
+            "event": "done",
+            "data": {**PROCESS_RESULT_PAYLOAD["result"], "last_seq": 0},
+        }
+
     def request_bytes(self, path, *, method="GET", params=None, headers=None):
         self.calls.append(
             {
@@ -593,6 +620,12 @@ class AsyncRecordingTransport(RecordingTransport):
             content=content,
             headers=headers,
         )
+
+    async def stream_sse(self, path, params=None, *, method="GET", json_body=None):
+        for event in super().stream_sse(
+            path, params, method=method, json_body=json_body
+        ):
+            yield event
 
     async def request_bytes(self, path, *, method="GET", params=None, headers=None):
         return super().request_bytes(
@@ -664,6 +697,8 @@ class RecordingAsyncHTTPClient:
 
         if url.endswith("/sandboxes"):
             payload = SANDBOX_LIST_PAYLOAD
+        elif url.endswith("/images/builds/reuse"):
+            payload = {"hit": True, "build": IMAGE_BUILD_RECORD}
         elif url.endswith("/images/builds"):
             payload = (
                 IMAGE_BUILD_LIST_PAYLOAD
@@ -1022,6 +1057,36 @@ def test_sync_sandbox_image_build_manager_uses_expected_wire_keys():
     assert canceled.status == "upload_verified"
 
 
+def test_sync_sandbox_image_build_reuse_uses_expected_wire_keys():
+    client = FakeSyncClient()
+    manager = SandboxManager(client)
+
+    result = manager.reuse_docker_image(
+        ReuseSandboxDockerImageParams(
+            image_name="custom_node",
+            source_image_digest="sha256:" + "a" * 64,
+            source_platform="linux/amd64",
+            image_config_user="node",
+            image_init=SandboxImageInit(working_dir="/app"),
+        )
+    )
+
+    assert client.transport.client.calls[0] == {
+        "method": "POST",
+        "url": "https://api.example.com/images/builds/reuse",
+        "params": {},
+        "json": {
+            "imageName": "custom_node",
+            "sourceImageDigest": "sha256:" + "a" * 64,
+            "sourcePlatform": "linux/amd64",
+            "imageConfigUser": "node",
+            "imageInit": {"workingDir": "/app"},
+        },
+    }
+    assert result.hit is True
+    assert result.build.image_name == "custom_node"
+
+
 @pytest.mark.parametrize("use_legacy_model", [False, True])
 def test_sync_start_from_snapshot_uses_snapshot_only_payload(use_legacy_model):
     client = FakeSyncClient()
@@ -1130,6 +1195,62 @@ def test_sync_image_build_omits_unspecified_fields_for_dicts_and_legacy_models(
     assert client.transport.client.calls[1]["json"] == {
         "inputSha256": "abc123",
         "inputSizeBytes": 123,
+    }
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize("use_legacy_model", [False, True], ids=["dict", "model"])
+@pytest.mark.parametrize(
+    "resources, expected",
+    [
+        ({}, {}),
+        (
+            {
+                "builder_cpus": None,
+                "builder_memory_mib": None,
+                "builder_scratch_mib": None,
+            },
+            {},
+        ),
+        ({"builder_memory_mib": 8192}, {"memMiB": 8192}),
+        (
+            {
+                "builder_cpus": 8,
+                "builder_memory_mib": 16384,
+                "builder_scratch_mib": 65536,
+            },
+            {"vcpus": 8, "memMiB": 16384, "scratchMiB": 65536},
+        ),
+    ],
+    ids=["omitted", "none", "memory-only", "all"],
+)
+async def test_image_builder_resources_wire_contract(
+    use_async, use_legacy_model, resources, expected
+):
+    client = FakeAsyncClient() if use_async else FakeSyncClient()
+    manager = AsyncSandboxManager(client) if use_async else SandboxManager(client)
+    params_data = {
+        "image_name": "custom_node",
+        "input_sha256": "abc123",
+        "input_size_bytes": 123,
+        **resources,
+    }
+    params = (
+        CreateSandboxImageBuildParams(**params_data)
+        if use_legacy_model
+        else params_data
+    )
+
+    result = manager.create_image_build(params)
+    if use_async:
+        await result
+
+    assert client.transport.client.calls[0]["json"] == {
+        "imageName": "custom_node",
+        "inputSha256": "abc123",
+        "inputSizeBytes": 123,
+        **expected,
     }
 
 
@@ -1414,6 +1535,9 @@ def test_sync_sandbox_runtime_apis_use_expected_wire_keys():
     processes.exec(process_input)
     handle = processes.start(process_input)
     handle.wait(timeout_ms=250, timeout_sec=3)
+    SandboxProcessHandle(
+        transport, SandboxProcessSummary(**PROCESS_SUMMARY_PAYLOAD["process"])
+    ).wait(timeout_ms=250, timeout_sec=3)
     processes.list(
         status=["running", "exited"],
         limit=10,
@@ -1596,6 +1720,10 @@ def test_sync_sandbox_handle_exec_string_call_supports_run_as(monkeypatch):
                 "timeout_ms": None,
                 "timeout_sec": None,
                 "run_as": "root",
+                "max_output_bytes": 64 * 1024 * 1024,
+                "secrets": None,
+                "vault": None,
+                "one_password": None,
             },
         )
     ]
@@ -1654,6 +1782,33 @@ async def test_async_sandbox_image_build_manager_uses_expected_wire_keys():
     assert build.image_name == "custom_node"
     assert completed.status == "upload_verified"
     assert canceled.status == "upload_verified"
+
+
+@pytest.mark.anyio
+async def test_async_sandbox_image_build_reuse_uses_expected_wire_keys():
+    client = FakeAsyncClient()
+    manager = AsyncSandboxManager(client)
+
+    result = await manager.reuse_docker_image(
+        {
+            "image_name": "custom_node",
+            "source_image_digest": "sha256:" + "a" * 64,
+            "source_platform": "linux/amd64",
+        }
+    )
+
+    assert client.transport.client.calls[0] == {
+        "method": "POST",
+        "url": "https://api.example.com/images/builds/reuse",
+        "params": {},
+        "json": {
+            "imageName": "custom_node",
+            "sourceImageDigest": "sha256:" + "a" * 64,
+            "sourcePlatform": "linux/amd64",
+        },
+    }
+    assert result.hit is True
+    assert result.build.image_name == "custom_node"
 
 
 @pytest.mark.anyio
@@ -1932,6 +2087,9 @@ async def test_async_sandbox_runtime_apis_use_expected_wire_keys():
     await processes.exec(process_input)
     handle = await processes.start(process_input)
     await handle.wait(timeout_ms=250, timeout_sec=3)
+    await AsyncSandboxProcessHandle(
+        transport, SandboxProcessSummary(**PROCESS_SUMMARY_PAYLOAD["process"])
+    ).wait(timeout_ms=250, timeout_sec=3)
     await processes.list(
         status=["running", "exited"],
         limit=10,
@@ -2116,6 +2274,7 @@ def test_sync_terminal_attach_includes_cursor(monkeypatch):
 
     def fake_connect(url, additional_headers=None, open_timeout=None, **kwargs):
         captured["url"] = url
+        captured["kwargs"] = kwargs
         return object()
 
     monkeypatch.setattr(
@@ -2141,6 +2300,33 @@ def test_sync_terminal_attach_includes_cursor(monkeypatch):
 
     assert "cursor=7" in captured["path"]
     assert "cursor=7" in captured["url"]
+    assert captured["kwargs"].items() >= SYNC_WEBSOCKET_CONNECT_OPTIONS.items()
+
+
+def test_sync_websocket_connect_options_connect_without_a_deprecation_warning():
+    supports_legacy = "legacy" in inspect.signature(sync_ws_connect).parameters
+    assert SYNC_WEBSOCKET_CONNECT_OPTIONS == (
+        {"legacy": True} if supports_legacy else {}
+    )
+
+    def echo(websocket):
+        for message in websocket:
+            websocket.send(message)
+
+    with sync_ws_serve(echo, "127.0.0.1", 0) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        port = server.socket.getsockname()[1]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            websocket = sync_ws_connect(
+                f"ws://127.0.0.1:{port}", **SYNC_WEBSOCKET_CONNECT_OPTIONS
+            )
+            try:
+                websocket.send("ping")
+                assert websocket.recv() == "ping"
+            finally:
+                websocket.close()
+        server.shutdown()
 
 
 @pytest.mark.anyio

@@ -4,10 +4,16 @@ from typing_extensions import Required, TypeAlias, TypedDict
 
 from hyperbrowser.models.consts import (
     Country,
+    FetchActionsMode,
+    FetchClickButton,
     FetchSanitizeMode,
     FetchScreenshotFormat,
+    FetchScrollTarget,
     FetchStealthMode,
+    FetchWaitLoadState,
+    FetchWaitSelectorState,
     FetchWaitUntil,
+    OperatingSystem,
     State,
 )
 from hyperbrowser.models.web.search import WebSearchFiletype
@@ -112,6 +118,8 @@ class FetchBrowserOptions(TypedDict, total=False):
     profile_id: Optional[str]
     solve_captchas: Optional[bool]
     location: Optional[FetchBrowserLocationOptions]
+    operating_system: Optional[OperatingSystem]
+    disable_software_webgl: Optional[bool]
 
 
 class FetchNavigationOptions(TypedDict, total=False):
@@ -128,6 +136,100 @@ class FetchCacheOptions(TypedDict, total=False):
     max_age_seconds: Optional[int]
 
 
+class FetchClickAction(TypedDict, total=False):
+    """Click the element matching a CSS selector."""
+
+    type: Required[Literal["click"]]
+    selector: Required[str]
+    button: Optional[FetchClickButton]
+    double_click: Optional[bool]
+    timeout_ms: Optional[int]
+
+
+class FetchTypeAction(TypedDict, total=False):
+    """Type text into the element matching a CSS selector."""
+
+    type: Required[Literal["type"]]
+    selector: Required[str]
+    text: Required[str]
+    delay_ms: Optional[int]
+    clear: Optional[bool]
+    timeout_ms: Optional[int]
+
+
+class FetchScrollDeltaAction(TypedDict, total=False):
+    """Scroll the page by a pixel offset."""
+
+    type: Required[Literal["scroll"]]
+    delta_y: Required[int]
+    delta_x: Optional[int]
+    timeout_ms: Optional[int]
+
+
+class FetchScrollToAction(TypedDict, total=False):
+    """Scroll to the start or end of the page."""
+
+    type: Required[Literal["scroll"]]
+    to: Required[FetchScrollTarget]
+    timeout_ms: Optional[int]
+
+
+class FetchWaitDurationAction(TypedDict):
+    """Wait for a fixed duration."""
+
+    type: Literal["wait"]
+    until: Literal["duration"]
+    duration_ms: int
+
+
+class FetchWaitSelectorAction(TypedDict, total=False):
+    """Wait for an element matching a CSS selector."""
+
+    type: Required[Literal["wait"]]
+    until: Required[Literal["selector"]]
+    selector: Required[str]
+    state: Optional[FetchWaitSelectorState]
+    timeout_ms: Optional[int]
+
+
+class FetchWaitStateAction(TypedDict, total=False):
+    """Wait for a page load state."""
+
+    type: Required[Literal["wait"]]
+    until: Required[Literal["state"]]
+    state: Required[FetchWaitLoadState]
+    timeout_ms: Optional[int]
+    idle_time_ms: Optional[int]
+
+
+class FetchJsAction(TypedDict, total=False):
+    """Run JavaScript in the page. The value is returned in ``action_replay``."""
+
+    type: Required[Literal["js"]]
+    code: Required[str]
+    timeout_ms: Optional[int]
+
+
+FetchActionStep: TypeAlias = Union[
+    FetchClickAction,
+    FetchTypeAction,
+    FetchScrollDeltaAction,
+    FetchScrollToAction,
+    FetchWaitDurationAction,
+    FetchWaitSelectorAction,
+    FetchWaitStateAction,
+    FetchJsAction,
+]
+
+
+class FetchActionsOptions(TypedDict, total=False):
+    """Browser actions to run on the page before Web Fetch collects outputs."""
+
+    steps: Optional[List[FetchActionStep]]
+    timeout_ms: Optional[int]
+    mode: Optional[FetchActionsMode]
+
+
 class FetchParams(TypedDict, total=False):
     """Parameters for fetching and processing one web page."""
 
@@ -137,6 +239,7 @@ class FetchParams(TypedDict, total=False):
     browser: Optional[FetchBrowserOptions]
     navigation: Optional[FetchNavigationOptions]
     cache: Optional[FetchCacheOptions]
+    actions: Optional[FetchActionsOptions]
 
 
 class StartBatchFetchJobParams(TypedDict, total=False):
@@ -219,6 +322,16 @@ class WebSearchParams(TypedDict, total=False):
 
 
 __all__ = [
+    "FetchActionStep",
+    "FetchActionsOptions",
+    "FetchClickAction",
+    "FetchJsAction",
+    "FetchScrollDeltaAction",
+    "FetchScrollToAction",
+    "FetchTypeAction",
+    "FetchWaitDurationAction",
+    "FetchWaitSelectorAction",
+    "FetchWaitStateAction",
     "FetchBrowserLocationOptions",
     "FetchBrowserOptions",
     "FetchCacheOptions",

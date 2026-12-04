@@ -1,8 +1,21 @@
+import time
+
 import httpx
 from typing import Any, Dict, Optional
 
 from hyperbrowser.control_auth import coerce_transport_auth
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.sandbox_common import (
+    RETRYABLE_STATUS_CODES,
+    error_payload_code,
+    error_payload_message,
+    error_payload_retryable,
+    get_request_id,
+    get_retry_delay_seconds,
+    normalize_network_error,
+    request_context,
+    should_retry_get,
+)
 from .base import (
     TransportStrategy,
     APIResponse,
@@ -32,22 +45,41 @@ class SyncTransport(TransportStrategy):
                         status_code=response.status_code,
                         response=response,
                         original_error=e,
+                        request_id=get_request_id(response),
+                        retryable=response.status_code in RETRYABLE_STATUS_CODES,
+                        service="control",
                     )
                 return APIResponse.from_status(response.status_code)
         except httpx.HTTPStatusError as e:
+            error_data = None
             try:
                 error_data = response.json()
                 message = error_data.get("message") or error_data.get("error") or str(e)
+                message = error_payload_message(error_data, message)
             except Exception:
                 message = str(e)
             raise HyperbrowserError(
                 message,
+                code=error_payload_code(error_data),
+                details=error_data,
                 status_code=response.status_code,
                 response=response,
                 original_error=e,
+                request_id=get_request_id(response),
+                retryable=error_payload_retryable(error_data, response.status_code),
+                service="control",
             )
         except httpx.RequestError as e:
-            raise HyperbrowserError("Request failed", original_error=e)
+            req = getattr(response, "_request", None) or getattr(e, "_request", None)
+            raise normalize_network_error(
+                e,
+                "control",
+                "Request failed",
+                request_context(
+                    req.method if req is not None else None,
+                    str(req.url) if req is not None else None,
+                ),
+            )
 
     def close(self) -> None:
         self.client.close()
@@ -67,10 +99,16 @@ class SyncTransport(TransportStrategy):
             files=files,
             timeout=timeout,
             replayable=is_request_replayable(files),
+            default_error_message="Post request failed",
         )
 
     def get(
-        self, url: str, params: Optional[dict] = None, follow_redirects: bool = False
+        self,
+        url: str,
+        params: Optional[dict] = None,
+        follow_redirects: bool = False,
+        *,
+        timeout: Optional[float] = None,
     ) -> APIResponse:
         if params:
             params = {k: v for k, v in params.items() if v is not None}
@@ -79,13 +117,35 @@ class SyncTransport(TransportStrategy):
             url,
             params=params,
             follow_redirects=follow_redirects,
+            timeout=timeout,
+            default_error_message="Get request failed",
         )
 
-    def put(self, url: str, data: Optional[dict] = None) -> APIResponse:
-        return self._request("PUT", url, json_data=data)
+    def put(
+        self,
+        url: str,
+        data: Optional[dict] = None,
+        timeout: Optional[float] = None,
+    ) -> APIResponse:
+        return self._request(
+            "PUT",
+            url,
+            json_data=data,
+            timeout=timeout,
+            default_error_message="Request failed",
+        )
 
-    def delete(self, url: str) -> APIResponse:
-        return self._request("DELETE", url)
+    def delete(
+        self,
+        url: str,
+        timeout: Optional[float] = None,
+    ) -> APIResponse:
+        return self._request(
+            "DELETE",
+            url,
+            timeout=timeout,
+            default_error_message="Request failed",
+        )
 
     def send_authenticated(
         self,
@@ -118,26 +178,34 @@ class SyncTransport(TransportStrategy):
         timeout: Optional[float] = None,
         follow_redirects: bool = False,
         replayable: bool = True,
+        default_error_message: str = "Request failed",
     ) -> APIResponse:
-        try:
-            response = self._exchange(
-                method,
-                url,
-                params=params,
-                json_data=json_data,
-                data=data,
-                files=files,
-                timeout=timeout,
-                follow_redirects=follow_redirects,
-                replayable=replayable,
-            )
-            return self._handle_response(response)
-        except HyperbrowserError:
-            raise
-        except Exception as e:
-            raise HyperbrowserError(
-                f"{method.title()} request failed", original_error=e
-            )
+        failed_attempt = 1
+        while True:
+            try:
+                response = self._exchange(
+                    method,
+                    url,
+                    params=params,
+                    json_data=json_data,
+                    data=data,
+                    files=files,
+                    timeout=timeout,
+                    follow_redirects=follow_redirects,
+                    replayable=replayable,
+                )
+                return self._handle_response(response)
+            except BaseException as cause:
+                error = normalize_network_error(
+                    cause,
+                    "control",
+                    default_error_message,
+                    request_context(method, url),
+                )
+                if not should_retry_get(method, error, failed_attempt):
+                    raise error
+                time.sleep(get_retry_delay_seconds(failed_attempt))
+                failed_attempt += 1
 
     def _exchange(
         self,

@@ -2,6 +2,9 @@ from typing import Dict, List, Literal, Optional, Union
 
 from typing_extensions import Required, TypeAlias, TypedDict
 
+from .secret import OnePasswordSource, SecretReferenceInput
+from .vault import VaultReference
+
 
 SandboxStatus: TypeAlias = Literal["active", "closed", "error", "close-error"]
 SandboxRegion: TypeAlias = Literal[
@@ -26,7 +29,12 @@ SandboxFileEncoding: TypeAlias = Literal["utf8", "base64"]
 SandboxFileReadFormat: TypeAlias = Literal["text", "bytes", "blob", "stream"]
 SandboxFileWatchRoute: TypeAlias = Literal["ws", "stream"]
 SandboxVolumeMountType: TypeAlias = Literal["rw", "ro"]
-SandboxImageBuildInputFormat: TypeAlias = Literal["rootfs_export_tar_gz"]
+SandboxImageBuildInputFormat: TypeAlias = Literal[
+    "rootfs_export_tar_gz",
+    "dockerfile_context_tar_gz",
+    "dockerfile_context_manifest_v1",
+    "docker_image_manifest_v1",
+]
 SandboxImageBuildSourcePlatform: TypeAlias = Literal["linux/amd64"]
 SandboxImageBuildStatus: TypeAlias = Literal[
     "awaiting_upload",
@@ -92,6 +100,9 @@ class CreateSandboxFromImageParams(_CreateSandboxCommon, total=False):
     cpu: Optional[int]
     memory_mib: Optional[int]
     disk_mib: Optional[int]
+    secrets: Optional[Dict[str, SecretReferenceInput]]
+    vault: Optional[Union[str, VaultReference]]
+    one_password: Optional[OnePasswordSource]
 
 
 CreateSandboxParams: TypeAlias = Union[
@@ -118,6 +129,51 @@ class SandboxImageInit(TypedDict, total=False):
     env: Optional[Dict[str, str]]
     command: Optional[str]
     args: Optional[List[str]]
+    working_dir: Optional[str]
+
+
+class SandboxBuildContextBundle(TypedDict):
+    """One deterministic tar.gz bundle in a remote Docker build context."""
+
+    sha256: str
+    size_bytes: int
+    uncompressed_size_bytes: int
+    entry_count: int
+
+
+class SandboxBuildContextManifest(TypedDict, total=False):
+    """Manifest describing a sparse or full remote Docker build context."""
+
+    version: Literal[1]
+    dockerfile_path: Required[str]
+    context_mode: Required[Literal["sparse", "full"]]
+    fallback_reason: Optional[str]
+    bundles: Required[List[SandboxBuildContextBundle]]
+
+
+class SandboxDockerImageConfig(TypedDict):
+    """Inline Docker/OCI JSON descriptor used by an image manifest."""
+
+    sha256: str
+    size_bytes: int
+    data_base64: str
+
+
+class SandboxDockerImageLayer(TypedDict):
+    """One content-addressed image layer uploaded for a remote build."""
+
+    sha256: str
+    size_bytes: int
+
+
+class SandboxDockerImageManifest(TypedDict, total=False):
+    """Canonical Docker/OCI image manifest submitted to the build API."""
+
+    version: Literal[1]
+    image_digest: Required[str]
+    descriptor: Optional[SandboxDockerImageConfig]
+    config: Required[SandboxDockerImageConfig]
+    layers: Required[List[SandboxDockerImageLayer]]
 
 
 class SandboxImageListParams(TypedDict, total=False):
@@ -158,7 +214,23 @@ class CreateSandboxImageBuildParams(TypedDict, total=False):
     image_name: Required[str]
     input_sha256: Required[str]
     input_size_bytes: Required[int]
+    builder_cpus: Optional[int]
+    builder_memory_mib: Optional[int]
+    builder_scratch_mib: Optional[int]
     input_format: SandboxImageBuildInputFormat
+    source_platform: SandboxImageBuildSourcePlatform
+    image_config_user: Optional[str]
+    image_init: Optional[SandboxImageInit]
+    dockerfile_path: Optional[str]
+    context_manifest: Optional[SandboxBuildContextManifest]
+    docker_image_manifest: Optional[SandboxDockerImageManifest]
+
+
+class ReuseSandboxDockerImageParams(TypedDict, total=False):
+    """Metadata used to reuse an existing Docker image conversion."""
+
+    image_name: Required[str]
+    source_image_digest: Required[str]
     source_platform: SandboxImageBuildSourcePlatform
     image_config_user: Optional[str]
     image_init: Optional[SandboxImageInit]
@@ -183,6 +255,9 @@ class SandboxExecParams(TypedDict, total=False):
     timeout_sec: Optional[int]
     run_as: Optional[str]
     use_shell: Optional[bool]
+    secrets: Optional[Dict[str, SecretReferenceInput]]
+    vault: Optional[Union[str, VaultReference]]
+    one_password: Optional[OnePasswordSource]
 
 
 class SandboxProcessListParams(TypedDict, total=False):
