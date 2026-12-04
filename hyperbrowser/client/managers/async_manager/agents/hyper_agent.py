@@ -1,6 +1,12 @@
 import asyncio
+from typing import Optional, Union
 
+from hyperbrowser.client._request import dump_request
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.types import (
+    AgentTaskListParams as AgentTaskListParamsDict,
+    StartHyperAgentTaskParams as StartHyperAgentTaskParamsDict,
+)
 
 from .....models import (
     POLLING_ATTEMPTS,
@@ -19,11 +25,12 @@ class HyperAgentManager:
         self._client = client
 
     async def start(
-        self, params: StartHyperAgentTaskParams
+        self,
+        params: Union[StartHyperAgentTaskParamsDict, StartHyperAgentTaskParams],
     ) -> StartHyperAgentTaskResponse:
         response = await self._client.transport.post(
             self._client._build_url("/task/hyper-agent"),
-            data=params.model_dump(exclude_none=True, by_alias=True),
+            data=dump_request(params, StartHyperAgentTaskParams),
         )
         return StartHyperAgentTaskResponse(**response.data)
 
@@ -46,16 +53,21 @@ class HyperAgentManager:
         return BasicResponse(**response.data)
 
     async def list(
-        self, params: AgentTaskListParams = AgentTaskListParams()
+        self,
+        params: Optional[Union[AgentTaskListParamsDict, AgentTaskListParams]] = None,
     ) -> AgentTaskListResponse:
         response = await self._client.transport.get(
             self._client._build_url("/task/hyper-agent"),
-            params=params.model_dump(exclude_none=True, by_alias=True),
+            params=dump_request(
+                params if params is not None else {},
+                AgentTaskListParams,
+            ),
         )
         return AgentTaskListResponse(**response.data)
 
     async def start_and_wait(
-        self, params: StartHyperAgentTaskParams
+        self,
+        params: Union[StartHyperAgentTaskParamsDict, StartHyperAgentTaskParams],
     ) -> HyperAgentTaskResponse:
         job_start_resp = await self.start(params)
         job_id = job_start_resp.job_id

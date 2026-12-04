@@ -1,17 +1,24 @@
 import json
-from typing import Dict, Iterator, Optional, Union
+import socket
+from typing import Any, Callable, Dict, Iterator, Optional
 
 import httpx
 
+from .....exceptions import HyperbrowserError
 from .....sandbox_common import (
     RuntimeConnection,
     build_headers,
     ensure_response_ok,
     normalize_network_error,
     parse_json_response,
+    request_context,
     resolve_runtime_transport_target,
 )
-from ...sandboxes.shared import _build_query_path
+from ...sandboxes.shared import (
+    PROCESS_STREAM_IDLE_TIMEOUT_SECONDS,
+    _build_query_path,
+    _is_replayable_http_content,
+)
 
 
 class RuntimeTransport:
@@ -32,8 +39,9 @@ class RuntimeTransport:
         method: str = "GET",
         params: Optional[Dict[str, object]] = None,
         json_body: Optional[Dict[str, object]] = None,
-        content: Optional[Union[str, bytes]] = None,
+        content: Optional[Any] = None,
         headers: Optional[Dict[str, str]] = None,
+        request_timeout: Optional[float] = None,
     ):
         response = self._request(
             path,
@@ -42,6 +50,7 @@ class RuntimeTransport:
             json_body=json_body,
             content=content,
             headers=headers,
+            request_timeout=request_timeout,
         )
         return parse_json_response(response, "runtime")
 
@@ -56,10 +65,57 @@ class RuntimeTransport:
         response = self._request(path, method=method, params=params, headers=headers)
         return response.content
 
+    def stream_bytes(
+        self,
+        path: str,
+        *,
+        method: str = "GET",
+        params: Optional[Dict[str, object]] = None,
+        headers: Optional[Dict[str, str]] = None,
+        chunk_size: int = 65536,
+    ) -> Iterator[bytes]:
+        client, response = self._open_binary_stream(
+            path,
+            method=method,
+            params=params,
+            headers=headers,
+        )
+        try:
+            for chunk in response.iter_bytes(chunk_size=chunk_size):
+                if chunk:
+                    yield chunk
+        finally:
+            response.close()
+            client.close()
+
     def stream_sse(
-        self, path: str, params: Optional[Dict[str, object]] = None
+        self,
+        path: str,
+        params: Optional[Dict[str, object]] = None,
+        *,
+        method: str = "GET",
+        json_body: Optional[Dict[str, object]] = None,
+        on_open: Optional[Callable] = None,
     ) -> Iterator[Dict[str, object]]:
-        client, response = self._open_stream(path, params=params)
+        client, response = self._open_stream(
+            path, params=params, method=method, json_body=json_body
+        )
+        if on_open is not None:
+
+            def disconnect():
+                # close() alone need not interrupt a recv() on another thread.
+                # Each stream owns its HTTP client/connection, so shutdown is safe.
+                network = response.extensions.get("network_stream")
+                if network is not None:
+                    sock = network.get_extra_info("socket")
+                    if sock is not None:
+                        try:
+                            sock.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
+                response.close()
+
+            on_open(disconnect)
         event_name = "message"
         event_id = None
         data_lines = []
@@ -89,6 +145,8 @@ class RuntimeTransport:
 
         try:
             for line in response.iter_lines():
+                # HTTPX < 0.24 includes line terminators in iter_lines().
+                line = line.rstrip("\r\n")
                 if line == "":
                     event = flush_event()
                     if event is not None:
@@ -125,9 +183,10 @@ class RuntimeTransport:
         method: str = "GET",
         params: Optional[Dict[str, object]] = None,
         json_body: Optional[Dict[str, object]] = None,
-        content: Optional[Union[str, bytes]] = None,
+        content: Optional[Any] = None,
         headers: Optional[Dict[str, str]] = None,
         allow_refresh: bool = True,
+        request_timeout: Optional[float] = None,
     ) -> httpx.Response:
         connection = self._resolve_connection(False)
         response = self._send(
@@ -138,10 +197,17 @@ class RuntimeTransport:
             json_body=json_body,
             content=content,
             headers=headers,
+            request_timeout=request_timeout,
         )
 
         if response.status_code == 401 and allow_refresh:
             response.close()
+            if not _is_replayable_http_content(content):
+                return ensure_response_ok(
+                    response,
+                    "runtime",
+                    "Runtime token expired during a streaming request; retry with a fresh stream.",
+                )
             refreshed = self._resolve_connection(True)
             retry = self._send(
                 refreshed,
@@ -151,6 +217,7 @@ class RuntimeTransport:
                 json_body=json_body,
                 content=content,
                 headers=headers,
+                request_timeout=request_timeout,
             )
             return ensure_response_ok(retry, "runtime")
 
@@ -162,14 +229,75 @@ class RuntimeTransport:
         *,
         params: Optional[Dict[str, object]] = None,
         allow_refresh: bool = True,
+        method: str = "GET",
+        json_body: Optional[Dict[str, object]] = None,
     ):
         connection = self._resolve_connection(False)
-        client, response = self._send_stream(connection, path, params=params)
+        client, response = self._send_stream(
+            connection, path, params=params, method=method, json_body=json_body
+        )
         if response.status_code == 401 and allow_refresh:
             response.close()
             client.close()
             refreshed = self._resolve_connection(True)
-            client, response = self._send_stream(refreshed, path, params=params)
+            client, response = self._send_stream(
+                refreshed, path, params=params, method=method, json_body=json_body
+            )
+
+        try:
+            if not response.is_success:
+                response.read()
+            ensure_response_ok(response, "runtime")
+            if method == "POST" and "text/event-stream" not in response.headers.get(
+                "content-type", ""
+            ):
+                raise HyperbrowserError(
+                    "Receiver does not support streaming command start; update the receiver. The command may have started; do not retry it automatically.",
+                    code="streaming_not_supported",
+                    service="runtime",
+                )
+            if "text/event-stream" in response.headers.get("content-type", ""):
+                # HTTPX passes this timeout extension through to body reads.
+                # Change it before reading the body, after response headers have
+                # arrived under the ordinary request timeout. Heartbeats reset
+                # this idle timeout independently of the command's deadline.
+                response.request.extensions["timeout"]["read"] = (
+                    PROCESS_STREAM_IDLE_TIMEOUT_SECONDS
+                )
+        except BaseException:
+            response.close()
+            client.close()
+            raise
+        return client, response
+
+    def _open_binary_stream(
+        self,
+        path: str,
+        *,
+        method: str = "GET",
+        params: Optional[Dict[str, object]] = None,
+        headers: Optional[Dict[str, str]] = None,
+        allow_refresh: bool = True,
+    ):
+        connection = self._resolve_connection(False)
+        client, response = self._send_binary_stream(
+            connection,
+            path,
+            method=method,
+            params=params,
+            headers=headers,
+        )
+        if response.status_code == 401 and allow_refresh:
+            response.close()
+            client.close()
+            refreshed = self._resolve_connection(True)
+            client, response = self._send_binary_stream(
+                refreshed,
+                path,
+                method=method,
+                params=params,
+                headers=headers,
+            )
 
         if not response.is_success:
             response.read()
@@ -184,8 +312,9 @@ class RuntimeTransport:
         method: str,
         params: Optional[Dict[str, object]],
         json_body: Optional[Dict[str, object]],
-        content: Optional[Union[str, bytes]],
+        content: Optional[Any],
         headers: Optional[Dict[str, str]],
+        request_timeout: Optional[float] = None,
     ) -> httpx.Response:
         request_path = _build_query_path(path, params)
         target = resolve_runtime_transport_target(
@@ -194,7 +323,9 @@ class RuntimeTransport:
             self._runtime_proxy_override,
         )
         merged_headers = build_headers(connection.token, headers, target.host_header)
-        client = httpx.Client(timeout=self._timeout)
+        client = httpx.Client(
+            timeout=self._timeout if request_timeout is None else request_timeout
+        )
 
         try:
             response = client.request(
@@ -210,11 +341,43 @@ class RuntimeTransport:
                 error,
                 "runtime",
                 "Unknown runtime request error",
+                request_context(method, path),
             )
 
         response.read()
         client.close()
         return response
+
+    def _send_binary_stream(
+        self,
+        connection: RuntimeConnection,
+        path: str,
+        *,
+        method: str,
+        params: Optional[Dict[str, object]],
+        headers: Optional[Dict[str, str]],
+    ):
+        request_path = _build_query_path(path, params)
+        target = resolve_runtime_transport_target(
+            connection.base_url,
+            request_path,
+            self._runtime_proxy_override,
+        )
+        merged_headers = build_headers(connection.token, headers, target.host_header)
+        client = httpx.Client(timeout=self._timeout)
+
+        try:
+            request = client.build_request(method, target.url, headers=merged_headers)
+            response = client.send(request, stream=True)
+            return client, response
+        except BaseException as error:
+            client.close()
+            raise normalize_network_error(
+                error,
+                "runtime",
+                "Unknown runtime request error",
+                request_context(method, path),
+            )
 
     def _send_stream(
         self,
@@ -222,6 +385,8 @@ class RuntimeTransport:
         path: str,
         *,
         params: Optional[Dict[str, object]],
+        method: str = "GET",
+        json_body: Optional[Dict[str, object]] = None,
     ):
         request_path = _build_query_path(path, params)
         target = resolve_runtime_transport_target(
@@ -237,7 +402,9 @@ class RuntimeTransport:
         client = httpx.Client(timeout=self._timeout)
 
         try:
-            request = client.build_request("GET", target.url, headers=headers)
+            request = client.build_request(
+                method, target.url, headers=headers, json=json_body
+            )
             response = client.send(request, stream=True)
             return client, response
         except BaseException as error:
@@ -246,4 +413,5 @@ class RuntimeTransport:
                 error,
                 "runtime",
                 "Unknown runtime request error",
+                request_context(method, path),
             )

@@ -8,6 +8,9 @@ This is the Hyperbrowser Python SDK - a client library for interacting with the 
 
 ## Development Commands
 
+Use Python 3.12 for the Poetry development environment. CI exercises runtime
+compatibility from Python 3.8 through 3.14.
+
 ```bash
 # Install dependencies (uses Poetry)
 poetry install
@@ -17,6 +20,9 @@ poetry run ruff check .
 
 # Format code with ruff
 poetry run ruff format .
+
+# Run the non-E2E test suite
+poetry run pytest tests --ignore=tests/sandbox/e2e
 ```
 
 ## Architecture
@@ -41,29 +47,34 @@ client.crawl        # Website crawling jobs
 client.extract      # Data extraction jobs
 client.web          # Web fetch/search operations
 client.web.batch_fetch # Batch web fetch operations
-client.agents       # AI agent integrations (browser_use, cua, claude_computer_use, hyper_agent, gemini_computer_use)
+client.agents       # AI agent integrations (browser_use, cua, claude_computer_use, hyper_agent, gemini_computer_use, grok_computer_use, jev_computer_use, meta_computer_use)
 client.profiles     # Browser profile management
 client.extensions   # Browser extension management
 client.team         # Team/credit info
 client.computer_action  # Low-level computer actions
+client.secrets      # Encrypted secrets (secret, totp, op_token)
+client.vaults       # Named sets of stored secrets
 ```
 
 Each manager lives in `client/managers/sync_manager/` or `client/managers/async_manager/` with identical method signatures.
 
-### Models
+### Request Types and Models
 
-All Pydantic models are in `hyperbrowser/models/`:
-- Request params: `Start*Params`, `Create*Params`
-- Response types: `*Response`, `*StatusResponse`
-- Data models: `*Data`, `*TaskData`
+TypedDict request types are in `hyperbrowser/types/`. Pydantic response models
+and backwards-compatible request classes remain in `hyperbrowser/models/`.
+Managers accept either request dictionaries or the legacy request model and
+normalize both through the shared request serializer.
 
-Models are re-exported from `hyperbrowser/models/__init__.py` for easy importing.
+Response and legacy models are re-exported from
+`hyperbrowser/models/__init__.py`; request TypedDicts are re-exported from
+`hyperbrowser/types/__init__.py`.
 
 ### Pre-built Tools
 
-`hyperbrowser/tools/` contains ready-to-use tool definitions for OpenAI and Anthropic function calling:
-- `WebsiteScrapeTool`, `WebsiteScreenshotTool`, `WebsiteCrawlTool`, `WebsiteExtractTool`, `BrowserUseTool`
+`hyperbrowser/tools/` contains ready-to-use tool definitions for OpenAI, Anthropic and Gemini function calling:
+- `WebsiteScrapeTool`, `WebsiteScreenshotTool`, `WebsiteCrawlTool`, `WebsiteExtractTool`, `BrowserUseTool`, `CredentialFillTool`
 - Each has `openai_tool_definition`, `anthropic_tool_definition`, plus sync/async runnable methods
+- `CredentialFillTool` also has `gemini_tool_definition`; `tools/gemini.py` defines only credential fill
 
 ## Key Patterns
 

@@ -4,12 +4,13 @@ import json
 import socket
 import threading
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Union
 from urllib.parse import urlencode
 
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect as sync_ws_connect
 
+from ...._request import coerce_request, dump_request
 from .....exceptions import HyperbrowserError
 from .....models.sandbox import (
     SandboxFileChmodParams,
@@ -29,7 +30,14 @@ from .....models.sandbox import (
     SandboxPresignedUrl,
 )
 from .....sandbox_common import build_headers, to_websocket_transport_target
+from .....types import (
+    SandboxFileChmodParams as SandboxFileChmodParamsDict,
+    SandboxFileChownParams as SandboxFileChownParamsDict,
+    SandboxFileCopyParams as SandboxFileCopyParamsDict,
+    SandboxFileWriteEntry as SandboxFileWriteEntryDict,
+)
 from ...sandboxes.shared import (
+    SYNC_WEBSOCKET_CONNECT_OPTIONS,
     DEFAULT_WATCH_TIMEOUT_MS,
     _encode_batch_write_entry,
     _copy_model,
@@ -41,6 +49,30 @@ from ...sandboxes.shared import (
     _relative_watch_name,
 )
 from .sandbox_transport import RuntimeTransport
+
+DEFAULT_TRANSFER_CHUNK_SIZE = 64 * 1024
+
+
+def _iter_stream_content(stream, chunk_size: int = DEFAULT_TRANSFER_CHUNK_SIZE):
+    if isinstance(stream, str):
+        yield stream.encode("utf-8")
+        return
+    if isinstance(stream, (bytes, bytearray)):
+        yield bytes(stream)
+        return
+    if hasattr(stream, "read"):
+        while True:
+            chunk = stream.read(chunk_size)
+            if not chunk:
+                break
+            if isinstance(chunk, str):
+                chunk = chunk.encode("utf-8")
+            yield bytes(chunk)
+        return
+    for chunk in stream:
+        if isinstance(chunk, str):
+            chunk = chunk.encode("utf-8")
+        yield bytes(chunk)
 
 
 class SandboxFileWatchHandle:
@@ -111,7 +143,7 @@ class SandboxFileWatchHandle:
             self._runtime_proxy_override,
         )
         headers = build_headers(connection.token, host_header=target.host_header)
-        connect_kwargs = {}
+        connect_kwargs: Dict[str, Any] = dict(SYNC_WEBSOCKET_CONNECT_OPTIONS)
         if target.connect_host is not None and target.connect_port is not None:
             connect_kwargs["sock"] = socket.create_connection(
                 (target.connect_host, target.connect_port),
@@ -342,7 +374,10 @@ class SandboxFilesApi:
 
     def write(
         self,
-        path_or_files: Union[str, List[SandboxFileWriteEntry]],
+        path_or_files: Union[
+            str,
+            List[Union[SandboxFileWriteEntryDict, SandboxFileWriteEntry]],
+        ],
         data: Optional[Union[str, bytes, bytearray]] = None,
     ):
         if isinstance(path_or_files, str):
@@ -366,8 +401,6 @@ class SandboxFilesApi:
 
         encoded_files = []
         for entry in path_or_files:
-            if not isinstance(entry, SandboxFileWriteEntry):
-                raise TypeError("files must contain SandboxFileWriteEntry instances")
             encoded_files.append(_encode_batch_write_entry(entry))
 
         payload = self._transport.request_json(
@@ -420,10 +453,42 @@ class SandboxFilesApi:
         )
         return SandboxFileTransferResult(**payload)
 
+    def upload_stream(
+        self,
+        path: str,
+        stream,
+        *,
+        content_length: Optional[int] = None,
+        chunk_size: int = DEFAULT_TRANSFER_CHUNK_SIZE,
+    ):
+        headers = {}
+        if content_length is not None:
+            headers["content-length"] = str(content_length)
+        payload = self._transport.request_json(
+            "/sandbox/files/upload",
+            method="PUT",
+            params=self._with_run_as_params({"path": path}),
+            content=_iter_stream_content(stream, chunk_size=chunk_size),
+            headers=headers or None,
+        )
+        return SandboxFileTransferResult(**payload)
+
     def download(self, path: str) -> bytes:
         return self._transport.request_bytes(
             "/sandbox/files/download",
             params=self._with_run_as_params({"path": path}),
+        )
+
+    def download_stream(
+        self,
+        path: str,
+        *,
+        chunk_size: int = DEFAULT_TRANSFER_CHUNK_SIZE,
+    ) -> Iterator[bytes]:
+        return self._transport.stream_bytes(
+            "/sandbox/files/download",
+            params=self._with_run_as_params({"path": path}),
+            chunk_size=chunk_size,
         )
 
     def make_dir(
@@ -463,11 +528,14 @@ class SandboxFilesApi:
         *,
         overwrite: Optional[bool] = None,
     ) -> SandboxFileInfo:
-        payload = SandboxFileMoveParams(
-            source=old_path,
-            destination=new_path,
-            overwrite=overwrite,
-        ).model_dump(exclude_none=True)
+        payload = dump_request(
+            {
+                "source": old_path,
+                "destination": new_path,
+                "overwrite": overwrite,
+            },
+            SandboxFileMoveParams,
+        )
         payload["from"] = payload.pop("source")
         payload["to"] = payload.pop("destination")
         payload = self._transport.request_json(
@@ -492,10 +560,13 @@ class SandboxFilesApi:
             "/sandbox/files/delete",
             method="POST",
             json_body=self._with_run_as_body(
-                SandboxFileDeleteParams(
-                    path=path,
-                    recursive=recursive,
-                ).model_dump(exclude_none=True)
+                dump_request(
+                    {
+                        "path": path,
+                        "recursive": recursive,
+                    },
+                    SandboxFileDeleteParams,
+                )
             ),
             headers={"content-type": "application/json"},
         )
@@ -505,24 +576,26 @@ class SandboxFilesApi:
 
     def copy(
         self,
-        params: Optional[SandboxFileCopyParams] = None,
+        params: Optional[
+            Union[SandboxFileCopyParamsDict, SandboxFileCopyParams]
+        ] = None,
         *,
         source: Optional[str] = None,
         destination: Optional[str] = None,
         recursive: Optional[bool] = None,
         overwrite: Optional[bool] = None,
     ) -> SandboxFileInfo:
-        if params is None:
-            normalized = SandboxFileCopyParams(
-                source=source,
-                destination=destination,
-                recursive=recursive,
-                overwrite=overwrite,
-            )
-        elif isinstance(params, SandboxFileCopyParams):
-            normalized = params
-        else:
-            raise TypeError("params must be a SandboxFileCopyParams instance")
+        normalized = coerce_request(
+            params
+            if params is not None
+            else {
+                "source": source,
+                "destination": destination,
+                "recursive": recursive,
+                "overwrite": overwrite,
+            },
+            SandboxFileCopyParams,
+        )
 
         payload = self._transport.request_json(
             "/sandbox/files/copy",
@@ -541,53 +614,61 @@ class SandboxFilesApi:
 
     def chmod(
         self,
-        params: Optional[SandboxFileChmodParams] = None,
+        params: Optional[
+            Union[SandboxFileChmodParamsDict, SandboxFileChmodParams]
+        ] = None,
         *,
         path: Optional[str] = None,
         mode: Optional[str] = None,
         recursive: Optional[bool] = None,
     ) -> None:
-        if params is None:
-            normalized = SandboxFileChmodParams(
-                path=path,
-                mode=mode,
-                recursive=recursive,
-            )
-        elif isinstance(params, SandboxFileChmodParams):
-            normalized = params
-        else:
-            raise TypeError("params must be a SandboxFileChmodParams instance")
+        normalized = coerce_request(
+            params
+            if params is not None
+            else {
+                "path": path,
+                "mode": mode,
+                "recursive": recursive,
+            },
+            SandboxFileChmodParams,
+        )
         self._transport.request_json(
             "/sandbox/files/chmod",
             method="POST",
-            json_body=self._with_run_as_body(normalized.model_dump(exclude_none=True)),
+            json_body=self._with_run_as_body(
+                dump_request(normalized, SandboxFileChmodParams)
+            ),
             headers={"content-type": "application/json"},
         )
 
     def chown(
         self,
-        params: Optional[SandboxFileChownParams] = None,
+        params: Optional[
+            Union[SandboxFileChownParamsDict, SandboxFileChownParams]
+        ] = None,
         *,
         path: Optional[str] = None,
         uid: Optional[int] = None,
         gid: Optional[int] = None,
         recursive: Optional[bool] = None,
     ) -> None:
-        if params is None:
-            normalized = SandboxFileChownParams(
-                path=path,
-                uid=uid,
-                gid=gid,
-                recursive=recursive,
-            )
-        elif isinstance(params, SandboxFileChownParams):
-            normalized = params
-        else:
-            raise TypeError("params must be a SandboxFileChownParams instance")
+        normalized = coerce_request(
+            params
+            if params is not None
+            else {
+                "path": path,
+                "uid": uid,
+                "gid": gid,
+                "recursive": recursive,
+            },
+            SandboxFileChownParams,
+        )
         self._transport.request_json(
             "/sandbox/files/chown",
             method="POST",
-            json_body=self._with_run_as_body(normalized.model_dump(exclude_none=True)),
+            json_body=self._with_run_as_body(
+                dump_request(normalized, SandboxFileChownParams)
+            ),
             headers={"content-type": "application/json"},
         )
 
@@ -651,11 +732,14 @@ class SandboxFilesApi:
             "/sandbox/files/presign-upload",
             method="POST",
             json_body=self._with_run_as_body(
-                SandboxPresignFileParams(
-                    path=path,
-                    expires_in_seconds=expires_in_seconds,
-                    one_time=one_time,
-                ).model_dump(exclude_none=True, by_alias=True)
+                dump_request(
+                    {
+                        "path": path,
+                        "expires_in_seconds": expires_in_seconds,
+                        "one_time": one_time,
+                    },
+                    SandboxPresignFileParams,
+                )
             ),
             headers={"content-type": "application/json"},
         )
@@ -672,11 +756,14 @@ class SandboxFilesApi:
             "/sandbox/files/presign-download",
             method="POST",
             json_body=self._with_run_as_body(
-                SandboxPresignFileParams(
-                    path=path,
-                    expires_in_seconds=expires_in_seconds,
-                    one_time=one_time,
-                ).model_dump(exclude_none=True, by_alias=True)
+                dump_request(
+                    {
+                        "path": path,
+                        "expires_in_seconds": expires_in_seconds,
+                        "one_time": one_time,
+                    },
+                    SandboxPresignFileParams,
+                )
             ),
             headers={"content-type": "application/json"},
         )

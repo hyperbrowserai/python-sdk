@@ -1,6 +1,13 @@
 import asyncio
+from typing import Optional, Union
 
+from hyperbrowser.client._request import dump_request
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.types import (
+    AgentTaskListParams as AgentTaskListParamsDict,
+    StartTaskParams as StartTaskParamsDict,
+)
+
 from .....models import (
     POLLING_ATTEMPTS,
     BasicResponse,
@@ -17,10 +24,13 @@ class TaskManager:
     def __init__(self, client):
         self._client = client
 
-    async def start(self, params: StartTaskParams) -> StartTaskResponse:
+    async def start(
+        self,
+        params: Union[StartTaskParamsDict, StartTaskParams],
+    ) -> StartTaskResponse:
         response = await self._client.transport.post(
             self._client._build_url("/task"),
-            data=params.model_dump(exclude_none=True, by_alias=True),
+            data=dump_request(params, StartTaskParams),
         )
         return StartTaskResponse(**response.data)
 
@@ -43,15 +53,22 @@ class TaskManager:
         return BasicResponse(**response.data)
 
     async def list(
-        self, params: AgentTaskListParams = AgentTaskListParams()
+        self,
+        params: Optional[Union[AgentTaskListParamsDict, AgentTaskListParams]] = None,
     ) -> AgentTaskListResponse:
         response = await self._client.transport.get(
             self._client._build_url("/task"),
-            params=params.model_dump(exclude_none=True, by_alias=True),
+            params=dump_request(
+                params if params is not None else {},
+                AgentTaskListParams,
+            ),
         )
         return AgentTaskListResponse(**response.data)
 
-    async def start_and_wait(self, params: StartTaskParams) -> TaskResponse:
+    async def start_and_wait(
+        self,
+        params: Union[StartTaskParamsDict, StartTaskParams],
+    ) -> TaskResponse:
         job_start_resp = await self.start(params)
         job_id = job_start_resp.job_id
         if not job_id:

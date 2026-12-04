@@ -1,7 +1,15 @@
 import asyncio
-import jsonref
+from typing import Optional, Union
 
+from hyperbrowser.client._request import (
+    dump_request,
+    dump_request_with_schema,
+)
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.types import (
+    AgentTaskListParams as AgentTaskListParamsDict,
+    StartBrowserUseTaskParams as StartBrowserUseTaskParamsDict,
+)
 
 from .....models import (
     POLLING_ATTEMPTS,
@@ -20,18 +28,18 @@ class BrowserUseManager:
         self._client = client
 
     async def start(
-        self, params: StartBrowserUseTaskParams
+        self,
+        params: Union[StartBrowserUseTaskParamsDict, StartBrowserUseTaskParams],
     ) -> StartBrowserUseTaskResponse:
-        if params.output_model_schema:
-            if hasattr(params.output_model_schema, "model_json_schema"):
-                params.output_model_schema = jsonref.replace_refs(
-                    params.output_model_schema.model_json_schema(),
-                    proxies=False,
-                    lazy_load=False,
-                )
+        payload = dump_request_with_schema(
+            params,
+            StartBrowserUseTaskParams,
+            input_name="output_model_schema",
+            model_name="output_model_schema",
+        )
         response = await self._client.transport.post(
             self._client._build_url("/task/browser-use"),
-            data=params.model_dump(exclude_none=True, by_alias=True),
+            data=payload,
         )
         return StartBrowserUseTaskResponse(**response.data)
 
@@ -54,16 +62,21 @@ class BrowserUseManager:
         return BasicResponse(**response.data)
 
     async def list(
-        self, params: AgentTaskListParams = AgentTaskListParams()
+        self,
+        params: Optional[Union[AgentTaskListParamsDict, AgentTaskListParams]] = None,
     ) -> AgentTaskListResponse:
         response = await self._client.transport.get(
             self._client._build_url("/task/browser-use"),
-            params=params.model_dump(exclude_none=True, by_alias=True),
+            params=dump_request(
+                params if params is not None else {},
+                AgentTaskListParams,
+            ),
         )
         return AgentTaskListResponse(**response.data)
 
     async def start_and_wait(
-        self, params: StartBrowserUseTaskParams
+        self,
+        params: Union[StartBrowserUseTaskParamsDict, StartBrowserUseTaskParams],
     ) -> BrowserUseTaskResponse:
         job_start_resp = await self.start(params)
         job_id = job_start_resp.job_id

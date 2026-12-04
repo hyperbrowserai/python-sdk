@@ -1,6 +1,12 @@
 import time
+from typing import Optional, Union
 
+from hyperbrowser.client._request import dump_request
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.types import (
+    AgentTaskListParams as AgentTaskListParamsDict,
+    StartGeminiComputerUseTaskParams as StartGeminiComputerUseTaskParamsDict,
+)
 
 from .....models import (
     POLLING_ATTEMPTS,
@@ -19,11 +25,15 @@ class GeminiComputerUseManager:
         self._client = client
 
     def start(
-        self, params: StartGeminiComputerUseTaskParams
+        self,
+        params: Union[
+            StartGeminiComputerUseTaskParamsDict,
+            StartGeminiComputerUseTaskParams,
+        ],
     ) -> StartGeminiComputerUseTaskResponse:
         response = self._client.transport.post(
             self._client._build_url("/task/gemini-computer-use"),
-            data=params.model_dump(exclude_none=True, by_alias=True),
+            data=dump_request(params, StartGeminiComputerUseTaskParams),
         )
         return StartGeminiComputerUseTaskResponse(**response.data)
 
@@ -46,16 +56,24 @@ class GeminiComputerUseManager:
         return BasicResponse(**response.data)
 
     def list(
-        self, params: AgentTaskListParams = AgentTaskListParams()
+        self,
+        params: Optional[Union[AgentTaskListParamsDict, AgentTaskListParams]] = None,
     ) -> AgentTaskListResponse:
         response = self._client.transport.get(
             self._client._build_url("/task/gemini-computer-use"),
-            params=params.model_dump(exclude_none=True, by_alias=True),
+            params=dump_request(
+                params if params is not None else {},
+                AgentTaskListParams,
+            ),
         )
         return AgentTaskListResponse(**response.data)
 
     def start_and_wait(
-        self, params: StartGeminiComputerUseTaskParams
+        self,
+        params: Union[
+            StartGeminiComputerUseTaskParamsDict,
+            StartGeminiComputerUseTaskParams,
+        ],
     ) -> GeminiComputerUseTaskResponse:
         job_start_resp = self.start(params)
         job_id = job_start_resp.job_id

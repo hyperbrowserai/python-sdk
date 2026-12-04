@@ -1,9 +1,11 @@
-from typing import Any, Literal, Optional
+from __future__ import annotations
+
+from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..session import CreateSessionParams
-from ..consts import ClaudeComputerUseLlm
+from ..consts import ClaudeComputerUseLlm, ClaudeComputerUseReasoningEffort
 
 ClaudeComputerUseTaskStatus = Literal[
     "pending", "running", "completed", "failed", "stopped"
@@ -33,6 +35,9 @@ class StartClaudeComputerUseTaskParams(BaseModel):
 
     task: str
     llm: Optional[ClaudeComputerUseLlm] = Field(default=None, serialization_alias="llm")
+    reasoning_effort: Optional[ClaudeComputerUseReasoningEffort] = Field(
+        default=None, serialization_alias="reasoningEffort"
+    )
     session_id: Optional[str] = Field(default=None, serialization_alias="sessionId")
     max_failures: Optional[int] = Field(default=None, serialization_alias="maxFailures")
     max_steps: Optional[int] = Field(default=None, serialization_alias="maxSteps")
@@ -90,7 +95,7 @@ class ClaudeComputerUseStepResponse(BaseModel):
     role: str
     type: str
     model: str
-    content: list[Any]
+    content: List[Any]
     stop_reason: Optional[str] = Field(default=None)
     stop_sequence: Optional[str] = Field(default=None)
 
@@ -100,7 +105,7 @@ class ClaudeComputerUseTaskData(BaseModel):
         populate_by_alias=True,
     )
 
-    steps: list[ClaudeComputerUseStepResponse]
+    steps: List[ClaudeComputerUseStepResponse]
     final_result: Optional[str] = Field(default=None, alias="finalResult")
 
 

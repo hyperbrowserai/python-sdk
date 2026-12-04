@@ -1,13 +1,19 @@
 from __future__ import annotations
-from typing import Any, Literal, Optional, Union, List
+from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, Field, ConfigDict
 from hyperbrowser.models.consts import (
+    FetchActionsMode,
+    FetchClickButton,
     FetchScreenshotFormat,
+    FetchScrollTarget,
+    FetchWaitLoadState,
+    FetchWaitSelectorState,
     FetchWaitUntil,
     PageStatus,
     Country,
     State,
     FetchSanitizeMode,
+    OperatingSystem,
 )
 from hyperbrowser.models.session import ScreenConfig
 from hyperbrowser.models.web.branding import BrandingProfile
@@ -42,10 +48,10 @@ class FetchStorageStateOptions(BaseModel):
     Storage state to apply before fetching.
     """
 
-    local_storage: Optional[dict[str, str]] = Field(
+    local_storage: Optional[Dict[str, str]] = Field(
         default=None, serialization_alias="localStorage"
     )
-    session_storage: Optional[dict[str, str]] = Field(
+    session_storage: Optional[Dict[str, str]] = Field(
         default=None, serialization_alias="sessionStorage"
     )
 
@@ -72,12 +78,18 @@ class PageData(BaseModel):
     url: str
     status: PageStatus
     error: Optional[str] = None
-    metadata: Optional[dict[str, Any]] = None
+    metadata: Optional[Dict[str, Any]] = None
+    # HTTP status of the page the content came from. None when the browser
+    # received no response.
+    status_code: Optional[int] = Field(default=None, alias="statusCode")
+    # URL the page ended on after redirects. For a document such as a PDF, the
+    # URL of the downloaded file.
+    final_url: Optional[str] = Field(default=None, alias="finalUrl")
     markdown: Optional[str] = None
     html: Optional[str] = None
-    links: Optional[list[str]] = None
+    links: Optional[List[str]] = None
     screenshot: Optional[str] = None
-    json_: Optional[dict[str, Any]] = Field(
+    json_: Optional[Dict[str, Any]] = Field(
         default=None, alias="json", serialization_alias="json"
     )
     branding: Optional[BrandingProfile] = None
@@ -160,6 +172,12 @@ class FetchBrowserOptions(BaseModel):
     location: Optional[FetchBrowserLocationOptions] = Field(
         default=None, serialization_alias="location"
     )
+    operating_system: Optional[OperatingSystem] = Field(
+        default=None, serialization_alias="operatingSystem"
+    )
+    disable_software_webgl: Optional[bool] = Field(
+        default=None, serialization_alias="disableSoftwareWebGL"
+    )
 
 
 class FetchNavigationOptions(BaseModel):
@@ -178,3 +196,111 @@ class FetchCacheOptions(BaseModel):
     max_age_seconds: Optional[int] = Field(
         default=None, serialization_alias="maxAgeSeconds"
     )
+
+
+class _FetchActionStepModel(BaseModel):
+    model_config = ConfigDict(populate_by_alias=True)
+
+
+class FetchClickAction(_FetchActionStepModel):
+    """Click the element matching a CSS selector."""
+
+    type: Literal["click"]
+    selector: str
+    button: Optional[FetchClickButton] = Field(
+        default=None, serialization_alias="button"
+    )
+    double_click: Optional[bool] = Field(
+        default=None, serialization_alias="doubleClick"
+    )
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchTypeAction(_FetchActionStepModel):
+    """Type text into the element matching a CSS selector."""
+
+    type: Literal["type"]
+    selector: str
+    text: str
+    delay_ms: Optional[int] = Field(default=None, serialization_alias="delayMs")
+    clear: Optional[bool] = Field(default=None, serialization_alias="clear")
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchScrollDeltaAction(_FetchActionStepModel):
+    """Scroll the page by a pixel offset."""
+
+    type: Literal["scroll"]
+    delta_y: int = Field(serialization_alias="deltaY")
+    delta_x: Optional[int] = Field(default=None, serialization_alias="deltaX")
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchScrollToAction(_FetchActionStepModel):
+    """Scroll to the start or end of the page."""
+
+    type: Literal["scroll"]
+    to: FetchScrollTarget
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchWaitDurationAction(_FetchActionStepModel):
+    """Wait for a fixed duration."""
+
+    type: Literal["wait"]
+    until: Literal["duration"]
+    duration_ms: int = Field(serialization_alias="durationMs")
+
+
+class FetchWaitSelectorAction(_FetchActionStepModel):
+    """Wait for an element matching a CSS selector."""
+
+    type: Literal["wait"]
+    until: Literal["selector"]
+    selector: str
+    state: Optional[FetchWaitSelectorState] = Field(
+        default=None, serialization_alias="state"
+    )
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+class FetchWaitStateAction(_FetchActionStepModel):
+    """Wait for a page load state."""
+
+    type: Literal["wait"]
+    until: Literal["state"]
+    state: FetchWaitLoadState
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+    idle_time_ms: Optional[int] = Field(default=None, serialization_alias="idleTimeMs")
+
+
+class FetchJsAction(_FetchActionStepModel):
+    """Run JavaScript in the page. The value is returned in ``action_replay``."""
+
+    type: Literal["js"]
+    code: str
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+
+
+FetchActionStep = Union[
+    FetchClickAction,
+    FetchTypeAction,
+    FetchScrollDeltaAction,
+    FetchScrollToAction,
+    FetchWaitDurationAction,
+    FetchWaitSelectorAction,
+    FetchWaitStateAction,
+    FetchJsAction,
+]
+
+
+class FetchActionsOptions(BaseModel):
+    """Browser actions to run on the page before Web Fetch collects outputs."""
+
+    model_config = ConfigDict(populate_by_alias=True)
+
+    steps: Optional[List[FetchActionStep]] = Field(
+        default=None, serialization_alias="steps"
+    )
+    timeout_ms: Optional[int] = Field(default=None, serialization_alias="timeoutMs")
+    mode: Optional[FetchActionsMode] = Field(default=None, serialization_alias="mode")

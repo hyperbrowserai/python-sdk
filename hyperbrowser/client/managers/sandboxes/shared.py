@@ -1,10 +1,15 @@
 import base64
+import collections.abc
+import inspect
 import posixpath
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Union
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
+from websockets.sync.client import connect as _sync_ws_connect
+
+from ..._request import coerce_request, dump_request
 from ....exceptions import HyperbrowserError
 from ....models.sandbox import (
     SandboxExecParams,
@@ -19,13 +24,50 @@ from ....sandbox_common import (
     parse_error_payload,
     runtime_base_url_session_id,
 )
+from ....models.secret import OnePasswordSource, SecretReference
+from ....models.vault import VaultReference
+from ....types import (
+    OnePasswordSource as OnePasswordSourceDict,
+    VaultReference as VaultReferenceDict,
+    SecretReference as SecretReferenceDict,
+    SandboxExecParams as SandboxExecParamsDict,
+    SandboxFileWriteEntry as SandboxFileWriteEntryDict,
+)
+
+# Environment variable name to secret: a name, or a reference as a mapping or
+# model. A missing version means the latest.
+SecretReferences = Dict[str, Union[str, SecretReferenceDict, SecretReference]]
+# Fields of a 1Password vault, as a mapping or model.
+OnePasswordSourceInput = Union[OnePasswordSourceDict, OnePasswordSource]
+# A vault's name, or the reference vaults.unwrap() returns.
+VaultSourceInput = Union[str, VaultReferenceDict, VaultReference]
 
 DEFAULT_WATCH_TIMEOUT_MS = 60_000
+# The receiver sends process SSE keepalives every 15 seconds.
+PROCESS_STREAM_IDLE_TIMEOUT_SECONDS = 60.0
 SHELL_SAFE_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_@%+=:,./-]+$")
 
 
 def _copy_model(model):
     return model.model_copy(deep=True)
+
+
+def _is_replayable_http_content(content) -> bool:
+    if content is None:
+        return True
+    if isinstance(content, (bytes, bytearray, memoryview, str)):
+        return True
+    if hasattr(content, "read"):
+        return False
+    if hasattr(content, "__aiter__"):
+        return False
+    if isinstance(content, collections.abc.Iterator):
+        return False
+    try:
+        iter(content)
+    except TypeError:
+        return True
+    return True
 
 
 def _quote_shell_token(token: str) -> str:
@@ -54,20 +96,21 @@ def _normalize_legacy_process_fields(params: SandboxExecParams) -> SandboxExecPa
 
 
 def _normalize_exec_params(
-    input: Union[str, SandboxExecParams],
+    input: Union[SandboxExecParamsDict, SandboxExecParams, str],
     *,
     cwd: Optional[str] = None,
     env: Optional[Dict[str, str]] = None,
     timeout_ms: Optional[int] = None,
     timeout_sec: Optional[int] = None,
     run_as: Optional[str] = None,
+    secrets: Optional[SecretReferences] = None,
+    vault: Optional[VaultSourceInput] = None,
+    one_password: Optional[OnePasswordSourceInput] = None,
 ) -> SandboxExecParams:
     if isinstance(input, str):
         params = SandboxExecParams(command=input)
-    elif isinstance(input, SandboxExecParams):
-        params = input
     else:
-        raise TypeError("input must be a command string or SandboxExecParams instance")
+        params = coerce_request(input, SandboxExecParams, name="input")
 
     updates = {}
     if cwd is not None:
@@ -80,9 +123,75 @@ def _normalize_exec_params(
         updates["timeout_sec"] = timeout_sec
     if run_as is not None:
         updates["run_as"] = run_as
+    if secrets is not None:
+        # Validated through the model so plain names become references.
+        updates["secrets"] = SandboxExecParams.model_validate(
+            {"command": params.command, "secrets": secrets}
+        ).secrets
+    if vault is not None:
+        updates["vault"] = SandboxExecParams.model_validate(
+            {"command": params.command, "vault": vault}
+        ).vault
+    if one_password is not None:
+        updates["one_password"] = SandboxExecParams.model_validate(
+            {"command": params.command, "one_password": one_password}
+        ).one_password
 
     normalized = params.model_copy(update=updates) if updates else params
+    if normalized.uses_secrets and normalized.use_shell is not None:
+        # The control API's start has no such option; don't drop it silently.
+        raise HyperbrowserError(
+            "use_shell is not supported when starting a process with secrets",
+            code="secrets_unsupported",
+        )
     return _normalize_legacy_process_fields(normalized)
+
+
+def _runtime_process_payload(params: SandboxExecParams) -> Dict[str, object]:
+    """The runtime start payload; secrets only go through the control API."""
+    return dump_request(
+        params.model_copy(
+            update={"secrets": None, "vault": None, "one_password": None}
+        ),
+        SandboxExecParams,
+    )
+
+
+def _secret_process_payload(params: SandboxExecParams) -> Dict[str, object]:
+    """The control API's process start payload, which accepts only these fields."""
+    secrets = params.secrets or {}
+    env = params.env or {}
+    overlap = sorted(set(env) & set(secrets))
+    if overlap:
+        raise HyperbrowserError(
+            "Each environment variable must come from either env or secrets, "
+            f"not both: {', '.join(overlap)}",
+            code="invalid_secret_reference",
+        )
+    timeout_ms = params.timeout_ms
+    if params.timeout_sec is not None and params.timeout_sec > 0:
+        timeout_ms = params.timeout_sec * 1000
+    payload: Dict[str, object] = {
+        "command": params.command,
+        "cwd": params.cwd,
+        "env": params.env,
+        "timeoutMs": timeout_ms,
+        "runAs": params.run_as,
+        # A vault or one_password alone needs no secrets member.
+        "secrets": {
+            name: reference.model_dump(exclude_none=True)
+            for name, reference in secrets.items()
+        }
+        if secrets or (params.vault is None and params.one_password is None)
+        else None,
+        "vault": params.vault
+        if params.vault is None or isinstance(params.vault, str)
+        else params.vault.model_dump(exclude_none=True),
+        "onePassword": params.one_password.model_dump(exclude_none=True)
+        if params.one_password is not None
+        else None,
+    }
+    return {key: value for key, value in payload.items() if value is not None}
 
 
 def _resolve_sandbox_runtime_session_host(runtime, base_url) -> str:
@@ -147,6 +256,15 @@ def _build_query_path(path: str, params: Optional[Dict[str, object]] = None) -> 
         return path
 
     return f"{path}?{urlencode(filtered)}"
+
+
+# websockets 17.1 deprecates calling the synchronous connect() outside a with block unless it is
+# passed legacy=True; earlier releases take no such argument.
+SYNC_WEBSOCKET_CONNECT_OPTIONS: Dict[str, bool] = (
+    {"legacy": True}
+    if "legacy" in inspect.signature(_sync_ws_connect).parameters
+    else {}
+)
 
 
 def _normalize_websocket_error(error: BaseException) -> HyperbrowserError:
@@ -266,29 +384,32 @@ def _encode_write_data(data: Union[str, bytes, bytearray]) -> Dict[str, str]:
     }
 
 
-def _encode_batch_write_entry(entry: SandboxFileWriteEntry) -> Dict[str, object]:
-    if isinstance(entry.data, str):
-        encoding = entry.encoding or "utf8"
+def _encode_batch_write_entry(
+    entry: Union[SandboxFileWriteEntryDict, SandboxFileWriteEntry],
+) -> Dict[str, object]:
+    normalized = coerce_request(entry, SandboxFileWriteEntry, name="entry")
+    if isinstance(normalized.data, str):
+        encoding = normalized.encoding or "utf8"
         if encoding not in {"utf8", "base64"}:
             raise ValueError("encoding should be one of: utf8, base64")
         payload: Dict[str, object] = {
-            "path": entry.path,
-            "data": entry.data,
+            "path": normalized.path,
+            "data": normalized.data,
             "encoding": encoding,
         }
     else:
-        if entry.encoding not in {None, "base64"}:
+        if normalized.encoding not in {None, "base64"}:
             raise ValueError("encoding must be base64 when data is bytes")
         payload = {
-            "path": entry.path,
-            "data": base64.b64encode(bytes(entry.data)).decode("ascii"),
+            "path": normalized.path,
+            "data": base64.b64encode(bytes(normalized.data)).decode("ascii"),
             "encoding": "base64",
         }
 
-    if entry.append is not None:
-        payload["append"] = entry.append
-    if entry.mode is not None:
-        payload["mode"] = entry.mode
+    if normalized.append is not None:
+        payload["append"] = normalized.append
+    if normalized.mode is not None:
+        payload["mode"] = normalized.mode
     return payload
 
 

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, List, Literal, Optional, Union, Dict
+from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -15,7 +15,18 @@ from hyperbrowser.models.consts import (
     SessionEventLogType,
 )
 
-SessionStatus = Literal["active", "closed", "error"]
+SessionStatus = Literal["active", "closed", "error", "close-error"]
+BrowserMemorySize = Literal["small", "medium", "large"]
+CaptchaSolverType = Union[Literal["visual"], str]
+CaptchaEvaluationType = Literal[
+    "turnstile",
+    "cloudflare-challenge",
+    "aliexpress",
+    "recaptcha",
+    "recaptcha-visual",
+    "amazon",
+]
+CaptchaEvaluationTarget = CaptchaEvaluationType
 
 
 class BasicResponse(BaseModel):
@@ -49,6 +60,21 @@ class SessionProfile(BaseModel):
         alias="persistNetworkCache",
         serialization_alias="persistNetworkCache",
     )
+
+
+class SessionWebBotAuth(BaseModel):
+    """
+    How a session signs its requests with Web Bot Auth.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    signature_agent: str = Field(alias="signatureAgent")
+    """The identity the session signs as, e.g. "https://www.hyperbrowser.ai"."""
+    only_domains: Optional[List[str]] = Field(default=None, alias="onlyDomains")
+    """Present when signing is limited to these hostnames and their subdomains."""
 
 
 class UpdateSessionProfileParams(BaseModel):
@@ -118,6 +144,10 @@ class SessionLaunchState(BaseModel):
         populate_by_alias=True,
     )
 
+    enable_web_mcp: Optional[bool] = Field(default=None, alias="enableWebMcp")
+    web_bot_auth: Optional[SessionWebBotAuth] = Field(default=None, alias="webBotAuth")
+    """Present only for a session that signs its requests with Web Bot Auth."""
+
     use_ultra_stealth: Optional[bool] = Field(default=None, alias="useUltraStealth")
     use_stealth: Optional[bool] = Field(default=None, alias="useStealth")
     use_proxy: Optional[bool] = Field(default=None, alias="useProxy")
@@ -133,7 +163,13 @@ class SessionLaunchState(BaseModel):
         default=None, alias="enableVideoWebRecording"
     )
     enable_log_capture: Optional[bool] = Field(default=None, alias="enableLogCapture")
+    allow_internet_access: Optional[bool] = Field(
+        default=None, alias="allowInternetAccess"
+    )
+    allow_out: Optional[List[str]] = Field(default=None, alias="allowOut")
+    deny_out: Optional[List[str]] = Field(default=None, alias="denyOut")
     accept_cookies: Optional[bool] = Field(default=None, alias="acceptCookies")
+    solver_type: Optional[CaptchaSolverType] = Field(default=None, alias="solverType")
     profile: Optional[SessionProfile] = Field(default=None, alias="profile")
     static_ip_id: Optional[str] = Field(default=None, alias="staticIpId")
     save_downloads: Optional[bool] = Field(default=None, alias="saveDownloads")
@@ -159,6 +195,15 @@ class SessionLaunchState(BaseModel):
     disable_post_quantum_key_agreement: Optional[bool] = Field(
         default=None, alias="disablePostQuantumKeyAgreement"
     )
+    disable_software_webgl: Optional[bool] = Field(
+        default=None, alias="disableSoftwareWebGL"
+    )
+    enable_webgl_fingerprinting: Optional[bool] = Field(
+        default=None, alias="enableWebglFingerprinting"
+    )
+    """Deprecated and discontinued: WebGL fingerprinting was removed from the
+    browser and the server ignores this option. Kept so existing code that
+    sets or reads it keeps working."""
 
 
 class SessionCreditBreakdown(BaseModel):
@@ -217,6 +262,64 @@ class Session(BaseModel):
         return value
 
 
+class SessionCredential(BaseModel):
+    """A secret attached to a session at creation, which fills may type."""
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    id: str
+    name: str
+
+
+class SessionVault(BaseModel):
+    """A vault attached to a session at creation. Fills read its entries as
+    they are when the fill runs."""
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    id: str
+    name: str
+
+
+class SessionCredentialSecret(BaseModel):
+    """Attaches a secret, by name, to a new session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    secret: str
+
+
+class SessionCredentialVault(BaseModel):
+    """Attaches the secrets of a stored vault, by name, to a new session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vault: str
+
+
+class SessionCredentialOnePassword(BaseModel):
+    """Attaches an ``op_token`` secret, by name, to a new session: fills may
+    then type 1Password fields it can read (``one_password`` in
+    ``sessions.credentials.fill()``). Sent as ``{"onePassword": name}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    one_password: str = Field(serialization_alias="onePassword")
+
+
+# A plain secret name is shorthand for SessionCredentialSecret.
+SessionCredentialInput = Union[
+    str,
+    SessionCredentialSecret,
+    SessionCredentialVault,
+    SessionCredentialOnePassword,
+]
+
+
 class SessionDetail(Session):
     """
     Detailed session information including websocket endpoint.
@@ -232,7 +335,13 @@ class SessionDetail(Session):
     )
     webdriver_endpoint: Optional[str] = Field(alias="webdriverEndpoint", default=None)
     live_url: str = Field(alias="liveUrl")
+    live_domain: Optional[str] = Field(alias="liveDomain", default=None)
     token: str = Field(alias="token")
+    credentials: Optional[List[SessionCredential]] = Field(
+        default=None, alias="credentials"
+    )
+    # The vaults attached at creation, by reference.
+    vaults: Optional[List[SessionVault]] = Field(default=None, alias="vaults")
 
 
 class SessionGetParams(BaseModel):
@@ -303,6 +412,121 @@ class ImageCaptchaParam(BaseModel):
     input_selector: str = Field(serialization_alias="inputSelector")
 
 
+class CaptchaEvaluationParams(BaseModel):
+    """
+    Parameters for manually evaluating captchas in a running session.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    captcha: Optional[CaptchaEvaluationTarget] = Field(default=None)
+    captcha_type: Optional[CaptchaEvaluationTarget] = Field(
+        default=None, serialization_alias="captchaType"
+    )
+    text: Optional[CaptchaEvaluationTarget] = Field(default=None)
+    iterations: Optional[int] = Field(default=None)
+    max_iterations: Optional[int] = Field(
+        default=None, serialization_alias="maxIterations"
+    )
+    solver_type: Optional[CaptchaSolverType] = Field(
+        default=None, serialization_alias="solverType"
+    )
+    image_captcha_params: Optional[List[ImageCaptchaParam]] = Field(
+        default=None, serialization_alias="imageCaptchaParams"
+    )
+    use_gemini_captcha_solver: Optional[bool] = Field(
+        default=None, serialization_alias="useGeminiCaptchaSolver"
+    )
+    use_ultra_stealth: Optional[bool] = Field(
+        default=None, serialization_alias="useUltraStealth"
+    )
+
+
+class CaptchaEvaluationPageResult(BaseModel):
+    """
+    Result of manually evaluating captchas on a single page target.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    url: str = Field(alias="url")
+    target_id: Optional[str] = Field(default=None, alias="targetId")
+    iterations_run: int = Field(alias="iterationsRun")
+    solved: bool = Field(alias="solved")
+    solved_captchas: List[CaptchaEvaluationType] = Field(alias="solvedCaptchas")
+    checked_captchas: List[CaptchaEvaluationType] = Field(alias="checkedCaptchas")
+    captcha_solved_counts: Dict[str, int] = Field(alias="captchaSolvedCounts")
+    last_solve_time: Dict[str, float] = Field(alias="lastSolveTime")
+
+
+class CaptchaEvaluationResponse(BaseModel):
+    """
+    Response from manually evaluating captchas in a running session.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    success: bool = Field(alias="success")
+    captcha: Optional[CaptchaEvaluationType] = Field(default=None, alias="captcha")
+    iterations_requested: int = Field(alias="iterationsRequested")
+    iterations_run: int = Field(alias="iterationsRun")
+    solved: bool = Field(alias="solved")
+    solved_captchas: List[CaptchaEvaluationType] = Field(alias="solvedCaptchas")
+    pages: List[CaptchaEvaluationPageResult] = Field(alias="pages")
+
+
+class StartSessionFromSnapshotParams(BaseModel):
+    """
+    Snapshot selector for restoring a browser session at creation time.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    snapshot_id: str = Field(serialization_alias="snapshotId")
+
+
+class WebBotAuthParams(BaseModel):
+    """
+    Limits Web Bot Auth signing to some hosts.
+    """
+
+    # An unknown key (such as "onlyDomains") is an error rather than dropped:
+    # dropping it would sign requests to every host.
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    only_domains: Optional[List[str]] = Field(
+        default=None, serialization_alias="onlyDomains"
+    )
+    """Sign only requests to these hostnames (e.g. "example.com") and their
+    subdomains. No scheme, port or path; at most 50.
+    """
+
+
+class ProxyRoute(BaseModel):
+    """
+    Sends traffic for matching hosts through the session's proxy or straight out.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    match: Union[str, List[str]]
+    """A hostname, "*.example.com" (subdomains, not example.com itself) or "*"
+    (every host), or a list of them.
+    """
+    proxy: Literal["direct", "default"]
+    """Where the traffic goes: "direct" sends it straight out of the browser's
+    machine, and "default" sends it through the session's proxy.
+    """
+
+
 class CreateSessionParams(BaseModel):
     """
     Parameters for creating a new browser session.
@@ -311,6 +535,28 @@ class CreateSessionParams(BaseModel):
     model_config = ConfigDict(
         populate_by_alias=True,
     )
+
+    enable_web_mcp: Optional[bool] = Field(
+        default=None, serialization_alias="enableWebMcp"
+    )
+    web_bot_auth: Optional[Union[bool, WebBotAuthParams]] = Field(
+        default=None, serialization_alias="webBotAuth"
+    )
+    """Sign the session's requests with Web Bot Auth so websites can verify they
+    come from Hyperbrowser. Pass WebBotAuthParams(only_domains=[...]) to sign only
+    for those hosts. Requires Web Bot Auth to be enabled for your team; works for
+    sessions and agent tasks, and cannot be combined with use_ultra_stealth or
+    start_from_snapshot.
+    """
+    proxy_routes: Optional[List[ProxyRoute]] = Field(
+        default=None, serialization_alias="proxyRoutes"
+    )
+    """Choose, per host, whether the session's traffic goes through its proxy or
+    straight out. The first route that matches a host decides; hosts that no
+    route matches use the proxy. Requires use_proxy and proxy routes to be
+    enabled for your team, only applies when creating a session, and cannot be
+    combined with allow_internet_access=False, allow_out or deny_out.
+    """
 
     use_ultra_stealth: bool = Field(
         default=False, serialization_alias="useUltraStealth"
@@ -337,6 +583,9 @@ class CreateSessionParams(BaseModel):
     locales: List[ISO639_1] = Field(default=["en"])
     screen: Optional[ScreenConfig] = Field(default=None)
     solve_captchas: bool = Field(default=False, serialization_alias="solveCaptchas")
+    solver_type: Optional[CaptchaSolverType] = Field(
+        default=None, serialization_alias="solverType"
+    )
     adblock: bool = Field(default=False, serialization_alias="adblock")
     trackers: bool = Field(default=False, serialization_alias="trackers")
     annoyances: bool = Field(default=False, serialization_alias="annoyances")
@@ -363,6 +612,9 @@ class CreateSessionParams(BaseModel):
     browser_args: Optional[List[str]] = Field(
         default=None, serialization_alias="browserArgs"
     )
+    disabled_external_protocols: Optional[List[str]] = Field(
+        default=None, serialization_alias="disabledExternalProtocols"
+    )
     save_downloads: Optional[bool] = Field(
         default=None, serialization_alias="saveDownloads"
     )
@@ -372,6 +624,11 @@ class CreateSessionParams(BaseModel):
     timeout_minutes: Optional[int] = Field(
         default=None, serialization_alias="timeoutMinutes"
     )
+    allow_internet_access: Optional[bool] = Field(
+        default=None, serialization_alias="allowInternetAccess"
+    )
+    allow_out: Optional[List[str]] = Field(default=None, serialization_alias="allowOut")
+    deny_out: Optional[List[str]] = Field(default=None, serialization_alias="denyOut")
     enable_window_manager: Optional[bool] = Field(
         default=None, serialization_alias="enableWindowManager"
     )
@@ -410,6 +667,63 @@ class CreateSessionParams(BaseModel):
     disable_post_quantum_key_agreement: Optional[bool] = Field(
         default=None, serialization_alias="disablePostQuantumKeyAgreement"
     )
+    disable_software_webgl: Optional[bool] = Field(
+        default=None, serialization_alias="disableSoftwareWebGL"
+    )
+    enable_webgl_fingerprinting: Optional[bool] = Field(
+        default=None, serialization_alias="enableWebglFingerprinting"
+    )
+    """Deprecated and discontinued: WebGL fingerprinting was removed from the
+    browser and the server ignores this option. Kept so existing code that
+    sets or reads it keeps working."""
+    browser_memory_size: Optional[BrowserMemorySize] = Field(
+        default=None, serialization_alias="browserMemorySize"
+    )
+    start_from_snapshot: Optional[StartSessionFromSnapshotParams] = Field(
+        default=None,
+        serialization_alias="startFromSnapshot",
+    )
+    credentials: Optional[List[SessionCredentialInput]] = Field(
+        default=None, serialization_alias="credentials"
+    )
+    """Up to 20 secrets (by name, or ``{"secret": name}``), vaults
+    (``{"vault": name}``) or op_token secrets (``{"one_password": name}``)
+    that ``sessions.credentials.fill()`` may type into this session's pages.
+    A vault attaches the secrets its entries hold now; an op_token lets fills
+    type the 1Password fields it can read. Secrets need allowed origins to be
+    filled, and can only be attached when the session is created."""
+
+
+class GetActiveSessionsCountResponse(BaseModel):
+    """
+    Response containing the active sessions count.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    active_sessions_count: int = Field(alias="activeSessionsCount")
+
+
+class CreateSessionSnapshotResponse(BaseModel):
+    """
+    Response from creating a restorable snapshot of a browser session.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    snapshot_name: str = Field(alias="snapshotName")
+    snapshot_id: str = Field(alias="snapshotId")
+    namespace: str
+    status: str
+    uploaded: bool
+    ready: bool
+    image_name: str = Field(alias="imageName")
+    image_id: str = Field(alias="imageId")
+    image_namespace: str = Field(alias="imageNamespace")
 
 
 class SessionRecording(BaseModel):
@@ -478,6 +792,35 @@ class UploadFileResponse(BaseModel):
     file_path: Optional[str] = Field(default=None, alias="filePath")
     file_name: Optional[str] = Field(default=None, alias="fileName")
     original_name: Optional[str] = Field(default=None, alias="originalName")
+
+
+class UpdateSessionSolveCaptchasParams(BaseModel):
+    """
+    Parameters for starting automatic captcha solving in a running session.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    solver_type: Optional[CaptchaSolverType] = Field(
+        default=None,
+        serialization_alias="solverType",
+    )
+
+
+class UpdateSessionSolveCaptchasResponse(BasicResponse):
+    """
+    Response from updating automatic captcha solving in a running session.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    solve_captchas: Optional[bool] = Field(default=None, alias="solveCaptchas")
+    session_id: Optional[str] = Field(default=None, alias="sessionId")
+    telemetry_ready: Optional[bool] = Field(default=None, alias="telemetryReady")
 
 
 class SessionEventLog(BaseModel):
