@@ -12,15 +12,20 @@ from hyperbrowser.models import (
     CuaBaseUrls,
     CreateSandboxParams,
     CreateSessionParams,
+    FetchBrowserOptions,
+    FetchParams,
     GeminiComputerUseApiKeys,
     JevComputerUseApiKeys,
     MetaComputerUseApiKeys,
+    SessionLaunchState,
+    StartBatchFetchJobParams,
     StartBrowserUseTaskParams,
     StartClaudeComputerUseTaskParams,
     StartCuaTaskParams,
     StartGeminiComputerUseTaskParams,
     StartJevComputerUseTaskParams,
     StartMetaComputerUseTaskParams,
+    StartWebCrawlJobParams,
 )
 from hyperbrowser.tools import _normalize_extract_tool_params
 
@@ -151,18 +156,30 @@ def test_claude_computer_use_serializes_reasoning_effort_for_mapping_and_legacy_
     }
 
 
-def test_gemini_computer_use_serializes_argon_reasoning_effort_for_mapping_and_legacy_model():
+@pytest.mark.parametrize(
+    ("llm", "reasoning_effort"),
+    [
+        ("gemini-4-neon", "xhigh"),
+        ("gemini-4-hydrogen", "xhigh"),
+        ("gemini-4-carbon", "high"),
+        ("gemini-4-argon", "high"),
+    ],
+)
+def test_gemini_computer_use_serializes_gemini_4_reasoning_effort_for_mapping_and_legacy_model(
+    llm,
+    reasoning_effort,
+):
     mapping = {
         "task": "Complete the task",
-        "llm": "gemini-4-argon",
-        "reasoning_effort": "high",
+        "llm": llm,
+        "reasoning_effort": reasoning_effort,
         "use_custom_api_keys": True,
         "api_keys": {"google": "google-key"},
     }
     legacy = StartGeminiComputerUseTaskParams(
         task="Complete the task",
-        llm="gemini-4-argon",
-        reasoning_effort="high",
+        llm=llm,
+        reasoning_effort=reasoning_effort,
         use_custom_api_keys=True,
         api_keys=GeminiComputerUseApiKeys(google="google-key"),
     )
@@ -173,8 +190,8 @@ def test_gemini_computer_use_serializes_argon_reasoning_effort_for_mapping_and_l
     )
     assert dump_request(mapping, StartGeminiComputerUseTaskParams) == {
         "task": "Complete the task",
-        "llm": "gemini-4-argon",
-        "reasoningEffort": "high",
+        "llm": llm,
+        "reasoningEffort": reasoning_effort,
         "useCustomApiKeys": True,
         "apiKeys": {"google": "google-key"},
     }
@@ -301,3 +318,57 @@ def test_extract_tool_schema_string_is_parsed_without_mutating_input():
         "type": "object",
         "properties": {"snake_case": {"type": "string"}},
     }
+
+
+def test_session_disable_software_webgl_serializes_for_mapping_and_legacy_model():
+    mapping = {"disable_software_webgl": True}
+    legacy = CreateSessionParams(**mapping)
+
+    assert dump_request(mapping, CreateSessionParams) == dump_request(
+        legacy, CreateSessionParams
+    )
+    assert dump_request(mapping, CreateSessionParams)["disableSoftwareWebGL"] is True
+    assert (
+        dump_request({"disable_software_webgl": False}, CreateSessionParams)[
+            "disableSoftwareWebGL"
+        ]
+        is False
+    )
+    assert "disableSoftwareWebGL" not in dump_request({}, CreateSessionParams)
+
+
+@pytest.mark.parametrize(
+    ("model", "base"),
+    [
+        (FetchParams, {"url": "https://example.com"}),
+        (StartBatchFetchJobParams, {"urls": ["https://example.com"]}),
+        (StartWebCrawlJobParams, {"url": "https://example.com"}),
+    ],
+)
+def test_fetch_browser_operating_system_and_webgl_serialize_for_mapping_and_legacy_model(
+    model, base
+):
+    browser = {"operating_system": "macos", "disable_software_webgl": True}
+    mapping = {**base, "browser": browser}
+    legacy = model(**base, browser=FetchBrowserOptions(**browser))
+
+    expected = {"operatingSystem": "macos", "disableSoftwareWebGL": True}
+    assert dump_request(mapping, model)["browser"] == expected
+    assert dump_request(legacy, model)["browser"] == expected
+    assert "browser" not in dump_request(base, model)
+    assert dump_request({**base, "browser": {"operating_system": "ios"}}, model)[
+        "browser"
+    ] == {"operatingSystem": "ios"}
+
+
+def test_fetch_browser_operating_system_rejects_unknown_values():
+    with pytest.raises(ValidationError):
+        FetchBrowserOptions(operating_system="beos")
+
+
+def test_session_launch_state_parses_disable_software_webgl():
+    assert (
+        SessionLaunchState(**{"disableSoftwareWebGL": True}).disable_software_webgl
+        is True
+    )
+    assert SessionLaunchState().disable_software_webgl is None

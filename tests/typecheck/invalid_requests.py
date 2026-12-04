@@ -14,6 +14,32 @@ def invalid_sync_requests(client: Hyperbrowser) -> None:
             "outputs": {"formats": [{"type": "xml"}]},  # M
         }
     )
+    client.web.fetch(
+        {  # P
+            "url": "https://example.com",
+            "browser": {"operating_system": "beos"},  # M
+        }
+    )
+    client.web.fetch(
+        {  # P
+            "url": "https://example.com",
+            "browser": {"disable_software_webgl": "yes"},  # M
+        }
+    )
+    client.web.fetch(
+        {  # P
+            "url": "https://example.com",
+            "actions": {"mode": "lenient"},  # M
+        }
+    )
+    client.web.fetch(
+        {  # P
+            "url": "https://example.com",
+            "actions": {
+                "steps": [{"type": "wait", "until": "duration"}]  # M
+            },
+        }
+    )
     client.sandboxes.create({"image_name": "node", "cpu": "four"})  # M,P
     client.secrets.create({"description": "missing name"})  # M,P
     client.sandboxes.create({"image_name": "node", "secrets": {"A": 1}})  # M,P
@@ -55,7 +81,7 @@ def invalid_sync_requests(client: Hyperbrowser) -> None:
         {  # P
             "task": "Complete the task",
             "llm": "gemini-4-argon",
-            "reasoning_effort": "xhigh",  # M
+            "reasoning_effort": "max",  # M
         }
     )
     WebsiteExtractTool.runnable(
@@ -158,3 +184,15 @@ def invalid_gpu_requests(client: Hyperbrowser) -> None:
     sandbox = client.sandboxes.get("sandbox")
     sandbox.wait_until_ready(timeout="20")  # M,P
     sandbox.computer_action({"action": "click", "x": "left"})  # M,P
+
+
+def invalid_customer_protected_requests(client: Hyperbrowser) -> None:
+    client.secrets.create({"name": "g", "protection": "vendor"})  # M,P
+    client.secrets.create({"name": "g", "customer_key": "pem"})  # M,P
+    client.secrets.unwrap("g", "not a key")  # M,P
+    client.secrets.unwrap("g", [], version="newest")  # M,P
+    client.secrets.replace_version_wrapping("g", 1, {"envelope": "e"})  # M,P
+    client.sandboxes.create({"image_name": "node", "vault": {"name": "v"}})  # M,P
+    sandbox = client.sandboxes.get("s")
+    sandbox.exec("x", vault={"name": "v", "unwrapped": {"A": {"version": 1}}})  # M,P
+    sandbox.exec("x", secrets={"A": {"name": "a", "unwrapped": 1}})  # M,P

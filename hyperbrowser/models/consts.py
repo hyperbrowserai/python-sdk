@@ -9,6 +9,11 @@ PageStatus = Literal["completed", "failed", "pending", "running"]
 WebSearchStatus = Literal["completed", "failed", "pending", "running"]
 FetchWaitUntil = Literal["load", "domcontentloaded", "networkidle"]
 FetchScreenshotFormat = Literal["jpeg", "png", "webp"]
+FetchActionsMode = Literal["strict", "bestEffort"]
+FetchClickButton = Literal["left", "middle", "right"]
+FetchScrollTarget = Literal["start", "end"]
+FetchWaitSelectorState = Literal["attached", "visible", "hidden"]
+FetchWaitLoadState = Literal["domcontentloaded", "load", "networkidle"]
 
 ScrapeFormat = Literal["markdown", "html", "links", "screenshot"]
 ScrapeWaitUntil = Literal["load", "domcontentloaded", "networkidle"]
@@ -44,17 +49,23 @@ BrowserUseLlm = Literal[
     "gpt-5-mini",
     "claude-sonnet-5",
     "claude-sonnet-4-6",
-    "claude-sonnet-4-5",
     "claude-haiku-5-5",
+    # Deprecated: retires November 30, 2026. Use "claude-sonnet-5".
+    "claude-sonnet-4-5",
+    # Retired: accepted for backward compatibility and mapped by the API.
     "claude-sonnet-4-20250514",
     "claude-3-7-sonnet-20250219",
     "claude-3-5-sonnet-20241022",
     "claude-3-5-haiku-20241022",
     "gemini-2.0-flash",
     "gemini-2.5-flash",
+    "gemini-4-hydrogen",
     "gemini-3.8-flash",
 ]
 HyperAgentLlm = Literal[
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "gpt-6-luna",
     "gpt-5.6-luna",
     "gpt-5.5",
     "gpt-5.2",
@@ -68,29 +79,36 @@ HyperAgentLlm = Literal[
     "gpt-4.1-nano",
     "claude-sonnet-5",
     "claude-sonnet-4-6",
-    "claude-sonnet-4-5",
     "claude-haiku-5-5",
+    # Deprecated: retires November 30, 2026. Use "claude-sonnet-5".
+    "claude-sonnet-4-5",
     "gemini-2.5-flash",
+    "gemini-4-hydrogen",
     "gemini-3.8-flash",
     "gemini-3.7-flash",
     "gemini-3-flash-preview",
 ]
 ClaudeComputerUseLlm = Literal[
     "claude-opus-5-5",
+    "claude-fable-5-2",
     "claude-fable-5-1",
     "claude-opus-5",
-    "claude-opus-4-5",
-    "claude-opus-4-6",
-    "claude-opus-4-7",
     "claude-opus-4-8",
-    "claude-haiku-5-5",
-    "claude-haiku-4-5-20251001",
+    "claude-opus-4-7",
+    "claude-opus-4-6",
+    "claude-opus-4-5",
     "claude-sonnet-5-5",
     "claude-sonnet-5",
     "claude-sonnet-4-6",
+    "claude-haiku-5-5",
+    "claude-haiku-4-5-20251001",
+    # Deprecated: retires November 30, 2026. Use "claude-sonnet-5-5".
     "claude-sonnet-4-5",
+    # Retired: accepted for backward compatibility and mapped by the API.
     "claude-sonnet-4-20250514",
     "claude-3-7-sonnet-20250219",
+    "claude-opus-4-20250514",
+    "claude-4-opus-20250514",
 ]
 ClaudeComputerUseReasoningEffort = Literal[
     "low",
@@ -101,8 +119,11 @@ ClaudeComputerUseReasoningEffort = Literal[
 ]
 CuaLlm = Literal[
     "computer-use-preview",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
     "gpt-6-astra",
     "gpt-6.1-sol",
+    "gpt-6.1-terra",
     "gpt-6-sol",
     "gpt-6-luna",
     "gpt-5.6-sol",
@@ -121,6 +142,9 @@ CuaReasoningEffort = Literal[
     "max",
 ]
 GeminiComputerUseLlm = Literal[
+    "gemini-4-neon",
+    "gemini-4-hydrogen",
+    "gemini-4-carbon",
     "gemini-4-argon",
     "gemini-3.8-flash",
     "gemini-3.7-flash",
@@ -130,12 +154,14 @@ GeminiComputerUseLlm = Literal[
     "gemini-3-flash-preview",
     "gemini-2.5-computer-use-preview-10-2025",
 ]
-# Gemini 4 Argon, 3.8 Flash, and 3.7 Flash do not support "minimal".
+# Gemini 4 Neon, Gemini 4 Hydrogen, Gemini 4 Carbon, Gemini 4 Argon, 3.8 Flash, and 3.7 Flash do not support "minimal".
+# Only Gemini 4 Neon and Gemini 4 Hydrogen support "xhigh".
 GeminiComputerUseReasoningEffort = Literal[
     "minimal",
     "low",
     "medium",
     "high",
+    "xhigh",
 ]
 GrokComputerUseLlm = Literal[
     "grok-4.7",

@@ -5,6 +5,7 @@ import math
 from threading import Event
 from pathlib import Path
 from typing import Dict, List, Optional, Union
+from urllib.parse import quote
 
 from ..._request import coerce_request, dump_request
 from ....exceptions import HyperbrowserError
@@ -88,6 +89,7 @@ from ..sandboxes.image_resolution import (
 )
 from ..sandboxes.shared import (
     OnePasswordSourceInput,
+    VaultSourceInput,
     SecretReferences,
     _build_sandbox_exposed_url,
     _copy_model,
@@ -480,7 +482,7 @@ class SandboxHandle:
         run_as: Optional[str] = None,
         max_output_bytes: int = 64 * 1024 * 1024,
         secrets: Optional[SecretReferences] = None,
-        vault: Optional[str] = None,
+        vault: Optional[VaultSourceInput] = None,
         one_password: Optional[OnePasswordSourceInput] = None,
     ):
         """Run a command to completion.
@@ -488,6 +490,8 @@ class SandboxHandle:
         ``secrets`` maps environment variable names to stored secrets (a name,
         or ``{"name": ..., "version": N}``). ``vault`` names a vault whose
         entries become variables too; ``secrets`` win on a clash.
+        Customer-protected secrets are passed as the references
+        ``secrets.unwrap()`` and ``vaults.unwrap()`` return.
         ``one_password`` sets variables from fields of a 1Password vault
         (``{"token": op_token_secret, "vault": ..., "fields": {ENV: {"item",
         "section", "field"}}}``); those variables may come from nothing else.
@@ -515,7 +519,16 @@ class SandboxHandle:
         return await self.processes.get(process_id)
 
     def _hydrate(self, detail: SandboxDetail) -> None:
+        if (
+            detail.startup_secrets is None
+            and getattr(self, "_detail", None) is not None
+            and self._detail.startup_secrets is not None
+        ):
+            detail = detail.model_copy(
+                update={"startup_secrets": self._detail.startup_secrets}
+            )
         self._detail = detail
+        self.startup_secrets = self._detail.startup_secrets
         self._runtime_session = self._to_runtime_session(detail)
 
     async def _resolve_runtime_connection(
@@ -534,18 +547,6 @@ class SandboxHandle:
             sandbox_id=self.id,
             base_url=session.runtime.base_url,
             token=session.token,
-        )
-
-    def _apply_runtime_session(self, session: SandboxRuntimeSession) -> None:
-        self._runtime_session = _copy_model(session)
-        self._detail = self._detail.model_copy(
-            update={
-                "status": session.status,
-                "region": session.region,
-                "runtime": session.runtime,
-                "token": session.token,
-                "token_expires_at": session.token_expires_at,
-            }
         )
 
     def _clear_runtime_session(self, status: Optional[str] = None) -> None:
@@ -639,7 +640,7 @@ class SandboxManager:
         return SandboxListResponse(**payload)
 
     async def delete_image(self, image: str) -> SandboxImageDeleteResult:
-        payload = await self._request("DELETE", f"/images/{image}")
+        payload = await self._request("DELETE", f"/images/{quote(str(image), safe='')}")
         return SandboxImageDeleteResult(**payload)
 
     async def list_images(
@@ -858,15 +859,21 @@ class SandboxManager:
         return SandboxSnapshotListResponse(**payload)
 
     async def get_snapshot(self, snapshot: str) -> SandboxSnapshotSummary:
-        payload = await self._request("GET", f"/snapshots/{snapshot}")
+        payload = await self._request(
+            "GET", f"/snapshots/{quote(str(snapshot), safe='')}"
+        )
         return SandboxSnapshotSummary(**payload["snapshot"])
 
     async def delete_snapshot(self, snapshot: str) -> SandboxSnapshotDeleteResult:
-        payload = await self._request("DELETE", f"/snapshots/{snapshot}")
+        payload = await self._request(
+            "DELETE", f"/snapshots/{quote(str(snapshot), safe='')}"
+        )
         return SandboxSnapshotDeleteResult(**payload)
 
     async def stop(self, sandbox_id: str) -> BasicResponse:
-        payload = await self._request("PUT", f"/sandbox/{sandbox_id}/stop")
+        payload = await self._request(
+            "PUT", f"/sandbox/{quote(str(sandbox_id), safe='')}/stop"
+        )
         return BasicResponse(**payload)
 
     async def create_image_build(
@@ -884,7 +891,9 @@ class SandboxManager:
         return SandboxImageBuildCreateResult(**payload)
 
     async def get_image_build(self, build_id: str) -> SandboxImageBuild:
-        payload = await self._request("GET", f"/images/builds/{build_id}")
+        payload = await self._request(
+            "GET", f"/images/builds/{quote(str(build_id), safe='')}"
+        )
         return SandboxImageBuild(**payload["build"])
 
     async def reuse_docker_image(
@@ -911,13 +920,15 @@ class SandboxManager:
     ) -> SandboxImageBuild:
         payload = await self._request(
             "POST",
-            f"/images/builds/{build_id}/complete",
+            f"/images/builds/{quote(str(build_id), safe='')}/complete",
             data=dump_request(params, CompleteSandboxImageBuildParams),
         )
         return SandboxImageBuild(**payload["build"])
 
     async def cancel_image_build(self, build_id: str) -> SandboxImageBuild:
-        payload = await self._request("POST", f"/images/builds/{build_id}/cancel")
+        payload = await self._request(
+            "POST", f"/images/builds/{quote(str(build_id), safe='')}/cancel"
+        )
         return SandboxImageBuild(**payload["build"])
 
     async def list_image_builds(
@@ -1309,7 +1320,7 @@ class SandboxManager:
     ) -> SandboxDetail:
         payload = await self._request(
             "GET",
-            f"/sandbox/{sandbox_id}",
+            f"/sandbox/{quote(str(sandbox_id), safe='')}",
             request_timeout=request_timeout,
             retry=retry,
         )
@@ -1327,7 +1338,7 @@ class SandboxManager:
     ) -> SandboxMemorySnapshotResult:
         payload = await self._request(
             "POST",
-            f"/sandbox/{sandbox_id}/snapshot",
+            f"/sandbox/{quote(str(sandbox_id), safe='')}/snapshot",
             data=dump_request(
                 params if params is not None else {},
                 SandboxMemorySnapshotParams,
@@ -1342,7 +1353,7 @@ class SandboxManager:
     ) -> SandboxNetworkUpdateResult:
         payload = await self._request(
             "PUT",
-            f"/sandbox/{sandbox_id}/network",
+            f"/sandbox/{quote(str(sandbox_id), safe='')}/network",
             data=dump_request(
                 policy,
                 SandboxNetworkPolicy,
@@ -1361,7 +1372,7 @@ class SandboxManager:
     ) -> SandboxExposeResult:
         payload = await self._request(
             "POST",
-            f"/sandbox/{sandbox_id}/expose",
+            f"/sandbox/{quote(str(sandbox_id), safe='')}/expose",
             data=dump_request(params, SandboxExposeParams),
         )
         target_runtime = runtime or (await self.get_detail(sandbox_id)).runtime
@@ -1372,7 +1383,7 @@ class SandboxManager:
     async def unexpose(self, sandbox_id: str, port: int) -> SandboxUnexposeResult:
         payload = await self._request(
             "POST",
-            f"/sandbox/{sandbox_id}/unexpose",
+            f"/sandbox/{quote(str(sandbox_id), safe='')}/unexpose",
             data={"port": port},
         )
         return SandboxUnexposeResult(**payload)
@@ -1387,7 +1398,9 @@ class SandboxManager:
         """
         try:
             response = await self._request(
-                "POST", f"/sandbox/{sandbox_id}/processes", data=payload
+                "POST",
+                f"/sandbox/{quote(str(sandbox_id), safe='')}/processes",
+                data=payload,
             )
         except HyperbrowserError as error:
             raise secret_process_start_error(sandbox_id, error)
