@@ -2,9 +2,12 @@
 
 cryptography 45.0.1 is the first release whose wheels are built with OpenSSL
 3.5.0. From that release on, the default client group list predicts an
-X25519MLKEM768 key share. The SDK does not install a TLS stack of its own:
-httpx uses the interpreter default, which offers the same hybrid when that
-OpenSSL is 3.5 or newer.
+X25519MLKEM768 key share. GHSA-r6ph-v2qm-q3c2 (CVE-2026-26007) affects every
+release through 46.0.4 and is fixed in 46.0.5. Platforms that still have
+wheels for 46.0.5 or newer are allowed to install those releases. PyPy 3.10
+has no such wheel, so that platform keeps the 45.0.7 ceiling. The SDK does
+not install a TLS stack of its own: httpx uses the interpreter default,
+which offers the same hybrid when that OpenSSL is 3.5 or newer.
 """
 
 import asyncio
@@ -66,18 +69,60 @@ def _async_request(url):
 
 
 def test_cryptography_floor_starts_at_openssl_35_wheels():
-    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    match = re.search(r'(?m)^cryptography = "([^"]+)"\s*$', text)
-    assert match is not None
-    # 45.0.1 is the first wheel rebuild with OpenSSL 3.5.0. 45.0.7 is the
-    # last release that still publishes Linux PyPy 3.10 wheels together
-    # with macOS x86_64 and 32-bit Windows. 45.0.1 already omitted PyPy 3.9.
-    assert _specifier_allows(match.group(1), (45, 0, 1))
-    assert _specifier_allows(match.group(1), (45, 0, 7))
-    assert not _specifier_allows(match.group(1), (45, 0, 0))
-    assert not _specifier_allows(match.group(1), (41, 0, 0))
-    assert not _specifier_allows(match.group(1), (46, 0, 0))
-    assert not _specifier_allows(match.group(1), (50, 0, 2))
+    constraints = _cryptography_constraints()
+    # Every range stays on the OpenSSL 3.5 floor.
+    for marker, spec in constraints:
+        assert _specifier_allows(spec, (45, 0, 1)), (marker, spec)
+        assert not _specifier_allows(spec, (45, 0, 0)), (marker, spec)
+        assert not _specifier_allows(spec, (41, 0, 0)), (marker, spec)
+
+    # GHSA-r6ph-v2qm-q3c2 is fixed in 46.0.5. A global <=45.0.7 ceiling
+    # would reject that fix. Only PyPy 3.10 still excludes it, because
+    # 46.0.4 and newer publish no PyPy 3.10 wheels.
+    unpatched = [
+        (marker, spec)
+        for marker, spec in constraints
+        if not _specifier_allows(spec, (46, 0, 5))
+    ]
+    assert len(unpatched) == 1
+    marker, spec = unpatched[0]
+    assert "PyPy" in marker and "3.10" in marker
+    assert _specifier_allows(spec, (45, 0, 7))
+    assert not _specifier_allows(spec, (46, 0, 4))
+
+    patched = [
+        (marker, spec)
+        for marker, spec in constraints
+        if _specifier_allows(spec, (46, 0, 5))
+    ]
+    assert patched
+    for marker, spec in patched:
+        assert marker
+        assert not _specifier_allows(spec, (41, 0, 0))
+
+    # macOS x86_64 and 32-bit Windows keep wheels through 48.0.1 and lose
+    # them in 49.0.0. That ceiling is still past the 46.0.5 fix.
+    narrowed = [
+        (marker, spec)
+        for marker, spec in patched
+        if not _specifier_allows(spec, (49, 0, 0)) and "3.11" not in marker
+    ]
+    assert len(narrowed) == 1
+    marker, spec = narrowed[0]
+    assert "x86_64" in marker and "win32" in marker
+    assert _specifier_allows(spec, (46, 0, 5))
+    assert _specifier_allows(spec, (48, 0, 1))
+    assert not _specifier_allows(spec, (50, 0, 2))
+
+    # Current wheels are not capped at 45.0.7, 46.0.7, or 48.0.1.
+    open_ended = [
+        spec for marker, spec in constraints if _specifier_allows(spec, (51, 0, 1))
+    ]
+    assert open_ended
+    for spec in open_ended:
+        assert _specifier_allows(spec, (46, 0, 5))
+        assert _specifier_allows(spec, (47, 0, 0))
+        assert _specifier_allows(spec, (50, 0, 2))
 
 
 def test_installed_cryptography_predicts_x25519mlkem768_keyshare():
@@ -220,6 +265,21 @@ def _openssl_version(text):
     numbers = text.split()[1].split(".")
     assert len(numbers) >= 3, text
     return tuple(int(part) for part in numbers[:3])
+
+
+def _cryptography_constraints():
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    single = re.search(r'(?m)^cryptography = "([^"]+)"\s*$', text)
+    if single:
+        return [("", single.group(1))]
+    block = re.search(r"(?ms)^cryptography = \[(.*?)\n\]\s*$", text)
+    assert block is not None
+    found = re.findall(
+        r'version = "([^"]+)", markers = "([^"]*)"',
+        block.group(1),
+    )
+    assert found
+    return [(marker, spec) for spec, marker in found]
 
 
 def _specifier_allows(spec, version):
