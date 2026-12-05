@@ -21,11 +21,14 @@ websockets = ">=13,<18"
 typing-extensions = ">=4.0,<5"
 # 45.0.1 is the OpenSSL 3.5 floor. GHSA-r6ph-v2qm-q3c2 is fixed in 46.0.5.
 # Older ceilings apply only where that fix, or a newer release, has no wheels.
+# On Windows, platform_machine is the CPU (AMD64 for 32-bit Python on a
+# 64-bit host). Markers cannot see interpreter bitness, so every CPython
+# on Windows shares the last release that still ships win32 wheels.
 cryptography = [
     {version = ">=45.0.1,<=45.0.7", markers = "platform_python_implementation == 'PyPy' and python_version == '3.10'"},
     {version = ">=45.0.1,<=50.0.2", markers = "platform_python_implementation == 'PyPy' and python_version == '3.11'"},
-    {version = ">=45.0.1,<=48.0.1", markers = "platform_python_implementation == 'CPython' and ((sys_platform == 'darwin' and platform_machine == 'x86_64') or (sys_platform == 'win32' and (platform_machine == 'x86' or platform_machine == 'i686' or platform_machine == 'i386')))"},
-    {version = ">=45.0.1", markers = "(platform_python_implementation != 'PyPy' or python_version != '3.10') and (platform_python_implementation != 'PyPy' or python_version != '3.11') and (platform_python_implementation != 'CPython' or ((sys_platform != 'darwin' or platform_machine != 'x86_64') and (sys_platform != 'win32' or (platform_machine != 'x86' and platform_machine != 'i686' and platform_machine != 'i386'))))"},
+    {version = ">=45.0.1,<=48.0.1", markers = "platform_python_implementation == 'CPython' and ((sys_platform == 'darwin' and platform_machine == 'x86_64') or sys_platform == 'win32')"},
+    {version = ">=45.0.1", markers = "(platform_python_implementation != 'PyPy' or python_version != '3.10') and (platform_python_implementation != 'PyPy' or python_version != '3.11') and (platform_python_implementation != 'CPython' or ((sys_platform != 'darwin' or platform_machine != 'x86_64') and sys_platform != 'win32'))"},
 ]
 
 

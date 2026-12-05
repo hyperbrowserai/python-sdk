@@ -22,6 +22,7 @@ from pathlib import Path
 import cryptography
 import pytest
 from cryptography.hazmat.backends.openssl.backend import backend
+from packaging.markers import Marker
 
 from hyperbrowser.transport.async_transport import AsyncTransport
 from hyperbrowser.transport.sync import SyncTransport
@@ -71,58 +72,61 @@ def _async_request(url):
 def test_cryptography_floor_starts_at_openssl_35_wheels():
     constraints = _cryptography_constraints()
     # Every range stays on the OpenSSL 3.5 floor.
-    for marker, spec in constraints:
-        assert _specifier_allows(spec, (45, 0, 1)), (marker, spec)
-        assert not _specifier_allows(spec, (45, 0, 0)), (marker, spec)
-        assert not _specifier_allows(spec, (41, 0, 0)), (marker, spec)
+    for _marker, spec in constraints:
+        assert _specifier_allows(spec, (45, 0, 1)), spec
+        assert not _specifier_allows(spec, (45, 0, 0)), spec
+        assert not _specifier_allows(spec, (41, 0, 0)), spec
 
-    # GHSA-r6ph-v2qm-q3c2 is fixed in 46.0.5. A global <=45.0.7 ceiling
-    # would reject that fix. Only PyPy 3.10 still excludes it, because
-    # 46.0.4 and newer publish no PyPy 3.10 wheels.
-    unpatched = [
-        (marker, spec)
-        for marker, spec in constraints
-        if not _specifier_allows(spec, (46, 0, 5))
-    ]
-    assert len(unpatched) == 1
-    marker, spec = unpatched[0]
-    assert "PyPy" in marker and "3.10" in marker
-    assert _specifier_allows(spec, (45, 0, 7))
-    assert not _specifier_allows(spec, (46, 0, 4))
-
-    patched = [
-        (marker, spec)
-        for marker, spec in constraints
-        if _specifier_allows(spec, (46, 0, 5))
-    ]
-    assert patched
-    for marker, spec in patched:
-        assert marker
-        assert not _specifier_allows(spec, (41, 0, 0))
-
-    # macOS x86_64 and 32-bit Windows keep wheels through 48.0.1 and lose
-    # them in 49.0.0. That ceiling is still past the 46.0.5 fix.
-    narrowed = [
-        (marker, spec)
-        for marker, spec in patched
-        if not _specifier_allows(spec, (49, 0, 0)) and "3.11" not in marker
-    ]
-    assert len(narrowed) == 1
-    marker, spec = narrowed[0]
-    assert "x86_64" in marker and "win32" in marker
-    assert _specifier_allows(spec, (46, 0, 5))
-    assert _specifier_allows(spec, (48, 0, 1))
-    assert not _specifier_allows(spec, (50, 0, 2))
-
-    # Current wheels are not capped at 45.0.7, 46.0.7, or 48.0.1.
-    open_ended = [
-        spec for marker, spec in constraints if _specifier_allows(spec, (51, 0, 1))
-    ]
-    assert open_ended
-    for spec in open_ended:
-        assert _specifier_allows(spec, (46, 0, 5))
-        assert _specifier_allows(spec, (47, 0, 0))
-        assert _specifier_allows(spec, (50, 0, 2))
+    # platform_machine on Windows is the CPU, so 32-bit CPython on an AMD64
+    # host looks like AMD64. Markers cannot read sys.maxsize.
+    cases = (
+        ("PyPy", "3.10", "linux", "x86_64", ((45, 0, 7),), ((46, 0, 5),)),
+        ("PyPy", "3.11", "linux", "x86_64", ((46, 0, 5), (50, 0, 2)), ((51, 0, 1),)),
+        (
+            "CPython",
+            "3.12",
+            "darwin",
+            "x86_64",
+            ((46, 0, 5), (48, 0, 1)),
+            ((49, 0, 0),),
+        ),
+        (
+            "CPython",
+            "3.12",
+            "win32",
+            "AMD64",
+            ((46, 0, 5), (48, 0, 1)),
+            ((49, 0, 0), (51, 0, 1)),
+        ),
+        (
+            "CPython",
+            "3.12",
+            "win32",
+            "x86",
+            ((48, 0, 1),),
+            ((49, 0, 0),),
+        ),
+        (
+            "CPython",
+            "3.12",
+            "linux",
+            "x86_64",
+            ((46, 0, 5), (50, 0, 2), (51, 0, 1)),
+            (),
+        ),
+    )
+    for implementation, python_version, sys_platform, machine, allows, rejects in cases:
+        spec = _matching_cryptography_spec(
+            constraints, implementation, python_version, sys_platform, machine
+        )
+        for version in allows:
+            assert _specifier_allows(spec, version), (sys_platform, machine, version)
+        for version in rejects:
+            assert not _specifier_allows(spec, version), (
+                sys_platform,
+                machine,
+                version,
+            )
 
 
 def test_installed_cryptography_predicts_x25519mlkem768_keyshare():
@@ -265,6 +269,29 @@ def _openssl_version(text):
     numbers = text.split()[1].split(".")
     assert len(numbers) >= 3, text
     return tuple(int(part) for part in numbers[:3])
+
+
+def _matching_cryptography_spec(
+    constraints, implementation, python_version, sys_platform, machine
+):
+    environment = {
+        "implementation_name": implementation.lower(),
+        "implementation_version": "0",
+        "os_name": "nt" if sys_platform == "win32" else "posix",
+        "platform_machine": machine,
+        "platform_release": "",
+        "platform_system": "",
+        "platform_version": "",
+        "python_full_version": python_version + ".0",
+        "platform_python_implementation": implementation,
+        "python_version": python_version,
+        "sys_platform": sys_platform,
+    }
+    matches = [
+        spec for marker, spec in constraints if Marker(marker).evaluate(environment)
+    ]
+    assert len(matches) == 1, (implementation, python_version, sys_platform, machine)
+    return matches[0]
 
 
 def _cryptography_constraints():
