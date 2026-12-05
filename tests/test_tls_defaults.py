@@ -8,10 +8,12 @@ OpenSSL is 3.5 or newer.
 """
 
 import asyncio
+import os
 import re
 import socket
 import ssl
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import cryptography
@@ -26,6 +28,16 @@ X25519MLKEM768 = 0x11EC
 # OpenSSL marks a default client key share with "*".
 X25519MLKEM768_KEY_SHARE = b"?*X25519MLKEM768"
 OPENSSL_35 = (3, 5, 0)
+_PROXY_ENV = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,23 +67,28 @@ def _async_request(url):
 
 def test_cryptography_floor_starts_at_openssl_35_wheels():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    match = re.search(
-        r'(?m)^cryptography = ">=([0-9]+(?:\.[0-9]+)*)"\s*$',
-        text,
-    )
+    match = re.search(r'(?m)^cryptography = "([^"]+)"\s*$', text)
     assert match is not None
-    floor = tuple(int(part) for part in match.group(1).split("."))
-    # 45.0.1 is the first wheel rebuild with OpenSSL 3.5.0.
-    assert floor >= (45, 0, 1)
+    # 45.0.1 is the first wheel rebuild with OpenSSL 3.5.0. 45.0.7 is the
+    # last release that still publishes Linux PyPy 3.10 wheels together
+    # with macOS x86_64 and 32-bit Windows. 45.0.1 already omitted PyPy 3.9.
+    assert _specifier_allows(match.group(1), (45, 0, 1))
+    assert _specifier_allows(match.group(1), (45, 0, 7))
+    assert not _specifier_allows(match.group(1), (45, 0, 0))
+    assert not _specifier_allows(match.group(1), (41, 0, 0))
+    assert not _specifier_allows(match.group(1), (46, 0, 0))
+    assert not _specifier_allows(match.group(1), (50, 0, 2))
 
 
 def test_installed_cryptography_predicts_x25519mlkem768_keyshare():
     version = _openssl_version(backend.openssl_version_text())
     assert version >= OPENSSL_35, backend.openssl_version_text()
 
+    package = Path(cryptography.__file__).resolve().parent
     images = [
         path.read_bytes()
-        for path in Path(cryptography.__file__).resolve().parent.rglob("*.so")
+        for pattern in ("*.so", "*.pyd")
+        for path in package.rglob(pattern)
     ]
     assert images
     assert any(X25519MLKEM768_KEY_SHARE in image for image in images)
@@ -98,21 +115,39 @@ def _client_hello_groups(request_https):
     server.bind(("127.0.0.1", 0))
     server.listen(1)
     url = "https://127.0.0.1:{}/".format(server.getsockname()[1])
-    thread = threading.Thread(target=request_https, args=(url,))
-    thread.start()
-    server.settimeout(5)
-    try:
-        connection, _ = server.accept()
-        connection.settimeout(5)
+    # httpx trusts HTTPS_PROXY and ALL_PROXY. Clear them before either
+    # transport is constructed so the handshake reaches this listener.
+    with _without_proxy_env():
+        thread = threading.Thread(target=request_https, args=(url,))
+        thread.start()
+        server.settimeout(5)
         try:
-            record = _read_tls_record(connection)
+            connection, _ = server.accept()
+            connection.settimeout(5)
+            try:
+                record = _read_tls_record(connection)
+            finally:
+                connection.close()
         finally:
-            connection.close()
-    finally:
-        server.close()
-        thread.join(5)
+            server.close()
+            thread.join(5)
 
     return _parse_client_hello(record)
+
+
+@contextmanager
+def _without_proxy_env():
+    saved = {name: os.environ.get(name) for name in _PROXY_ENV}
+    try:
+        for name in _PROXY_ENV:
+            os.environ.pop(name, None)
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def _read_tls_record(connection):
@@ -185,3 +220,30 @@ def _openssl_version(text):
     numbers = text.split()[1].split(".")
     assert len(numbers) >= 3, text
     return tuple(int(part) for part in numbers[:3])
+
+
+def _specifier_allows(spec, version):
+    for part in spec.split(","):
+        part = part.strip()
+        if part.startswith(">="):
+            if version < _version_tuple(part[2:]):
+                return False
+        elif part.startswith("<="):
+            if version > _version_tuple(part[2:]):
+                return False
+        elif part.startswith(">"):
+            if version <= _version_tuple(part[1:]):
+                return False
+        elif part.startswith("<"):
+            if version >= _version_tuple(part[1:]):
+                return False
+        elif part.startswith("=="):
+            if version != _version_tuple(part[2:]):
+                return False
+        else:
+            raise AssertionError("unsupported specifier {}".format(part))
+    return True
+
+
+def _version_tuple(text):
+    return tuple(int(part) for part in text.split("."))

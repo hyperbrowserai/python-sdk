@@ -19,7 +19,7 @@ httpx = ">=0.23.0,<1"
 jsonref = ">=1.1.0"
 websockets = ">=13,<18"
 typing-extensions = ">=4.0,<5"
-cryptography = ">=45.0.1"
+cryptography = ">=45.0.1,<=45.0.7"
 
 
 [tool.poetry.group.dev.dependencies]
