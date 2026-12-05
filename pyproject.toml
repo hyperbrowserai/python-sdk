@@ -13,13 +13,13 @@ homepage = "https://github.com/hyperbrowserai/python-sdk"
 repository = "https://github.com/hyperbrowserai/python-sdk"
 
 [tool.poetry.dependencies]
-python = "^3.8"
+python = ">=3.8,!=3.9.0,!=3.9.1,<4.0"
 pydantic = ">=2.0,<3"
 httpx = ">=0.23.0,<1"
 jsonref = ">=1.1.0"
 websockets = ">=13,<18"
 typing-extensions = ">=4.0,<5"
-cryptography = ">=41.0.0"
+cryptography = ">=45.0.1"
 
 
 [tool.poetry.group.dev.dependencies]
