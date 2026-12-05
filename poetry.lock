@@ -57,7 +57,7 @@ description = "Foreign Function Interface for Python calling C code."
 optional = false
 python-versions = ">=3.8"
 groups = ["main"]
-markers = "python_full_version == \"3.8.*\" and platform_python_implementation != \"PyPy\""
+markers = "python_version == \"3.8\" and platform_python_implementation != \"PyPy\""
 files = [
     {file = "cffi-1.17.1-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:df8b1c11f177bc2313ec4b2d46baec87a5f3e71fc8b45dab2ee7cae86d9aba14"},
     {file = "cffi-1.17.1-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:8f2cdc858323644ab277e9bb925ad72ae0e67f69e804f4898c070998d50b1a67"},
@@ -138,7 +138,7 @@ description = "Foreign Function Interface for Python calling C code."
 optional = false
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "(platform_python_implementation == \"CPython\" or python_full_version < \"3.15.0\") and python_full_version >= \"3.9.0\" and platform_python_implementation != \"PyPy\" and (platform_machine == \"x86_64\" or sys_platform == \"win32\" or python_full_version < \"3.15.0\") and (sys_platform == \"darwin\" or sys_platform == \"win32\" or python_full_version < \"3.15.0\")"
+markers = "platform_python_implementation != \"PyPy\" and python_version >= \"3.9\" and python_version < \"3.15\""
 files = [
     {file = "cffi-2.0.0-cp310-cp310-macosx_10_13_x86_64.whl", hash = "sha256:0cf2d91ecc3fcc0625c2c530fe004f82c110405f101548512cce44322fa8ac44"},
     {file = "cffi-2.0.0-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:f73b96c41e3b2adedc34a7356e64c8eb96e03a3782b535e043a986276ce12a49"},
@@ -236,7 +236,7 @@ description = "Foreign Function Interface for Python calling C code."
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "python_version >= \"3.15\" and platform_python_implementation != \"PyPy\" and (platform_python_implementation != \"PyPy\" and platform_python_implementation != \"CPython\" or sys_platform != \"darwin\" and sys_platform != \"win32\" or platform_machine != \"x86_64\") and (platform_python_implementation != \"PyPy\" and platform_python_implementation != \"CPython\" or sys_platform != \"win32\")"
+markers = "platform_python_implementation != \"PyPy\" and python_version >= \"3.15\""
 files = [
     {file = "cffi-2.1.1-cp310-cp310-macosx_10_15_x86_64.whl", hash = "sha256:baed1e86cc735622097354b9d1281406caf42ff42a886d29faa8e8d1630333be"},
     {file = "cffi-2.1.1-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:ca82be1a1d406ecfe1d25dc16cb33488e5a16bf4438c9fb590484ea29d92478b"},
@@ -421,7 +421,7 @@ description = "cryptography is a package which provides cryptographic recipes an
 optional = false
 python-versions = "!=3.9.0,!=3.9.1,>=3.8"
 groups = ["main"]
-markers = "python_full_version == \"3.8.*\" or python_version != \"3.10\" and python_version != \"3.11\" and platform_python_implementation == \"PyPy\""
+markers = "python_version != \"3.10\" and python_version != \"3.11\" and python_version < \"3.12\" and platform_python_implementation == \"PyPy\" or python_version == \"3.8\""
 files = [
     {file = "cryptography-47.0.0-cp311-abi3-macosx_10_9_universal2.whl", hash = "sha256:160ad728f128972d362e714054f6ba0067cab7fb350c5202a9ae8ae4ce3ef1a0"},
     {file = "cryptography-47.0.0-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:b9a8943e359b7615db1a3ba587994618e094ff3d6fa5a390c73d079ce18b3973"},
@@ -488,7 +488,7 @@ description = "cryptography is a package which provides cryptographic recipes an
 optional = false
 python-versions = "!=3.9.0,!=3.9.1,>=3.9"
 groups = ["main"]
-markers = "platform_python_implementation == \"CPython\" and (platform_machine == \"x86_64\" or sys_platform == \"win32\") and python_full_version >= \"3.9.0\" and (sys_platform == \"darwin\" or sys_platform == \"win32\")"
+markers = "platform_python_implementation == \"CPython\" and (platform_machine == \"x86_64\" or sys_platform == \"win32\") and python_version >= \"3.9\" and (sys_platform == \"darwin\" or sys_platform == \"win32\")"
 files = [
     {file = "cryptography-48.0.1-cp311-abi3-macosx_10_9_universal2.whl", hash = "sha256:3e4a1a3232eef2e6c732827d5722db29a0cc8b27af2a4d865b094cf954be9ca1"},
     {file = "cryptography-48.0.1-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:32143b24adb918f078134e1e230f1eb8cc04886b92c28b5f0041aaf3e5699225"},
@@ -628,7 +628,7 @@ description = "cryptography is a package which provides cryptographic recipes an
 optional = false
 python-versions = "!=3.9.0,!=3.9.1,>=3.9"
 groups = ["main"]
-markers = "python_version >= \"3.9\" and platform_python_implementation != \"PyPy\" and (platform_python_implementation != \"PyPy\" and platform_python_implementation != \"CPython\" or sys_platform != \"darwin\" and sys_platform != \"win32\" or platform_machine != \"x86_64\") and (platform_python_implementation != \"PyPy\" and platform_python_implementation != \"CPython\" or sys_platform != \"win32\")"
+markers = "platform_python_implementation == \"PyPy\" and python_version >= \"3.12\" or python_version >= \"3.9\" and platform_python_implementation != \"PyPy\" and (platform_python_implementation != \"PyPy\" and platform_python_implementation != \"CPython\" or sys_platform != \"darwin\" and sys_platform != \"win32\" or platform_machine != \"x86_64\") and (platform_python_implementation != \"PyPy\" and platform_python_implementation != \"CPython\" or sys_platform != \"win32\")"
 files = [
     {file = "cryptography-51.0.1-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:bd30acaa76c9f3a0037cb2a9250558bf207b98b9fc97dc1322654986f8a789c2"},
     {file = "cryptography-51.0.1-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:51cc4746ce08b4c6eb6d923e2951e020f4caf4f42a9859a9e24a6fa9ca448536"},
@@ -853,7 +853,7 @@ description = "C parser in Python"
 optional = false
 python-versions = ">=3.8"
 groups = ["main"]
-markers = "(python_full_version == \"3.8.*\" or implementation_name != \"PyPy\") and platform_python_implementation != \"PyPy\""
+markers = "(implementation_name != \"PyPy\" or python_version == \"3.8\") and platform_python_implementation != \"PyPy\""
 files = [
     {file = "pycparser-2.23-py3-none-any.whl", hash = "sha256:e5c6e8d3fbad53479cab09ac03729e0a9faf2bee3db8208a550daf5af81a5934"},
     {file = "pycparser-2.23.tar.gz", hash = "sha256:78816d4f24add8f10a06d6f05b4d424ad9e96cfebf68a4ddc99c65c0720d00c2"},
@@ -1224,4 +1224,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.8,!=3.9.0,!=3.9.1,<4.0"
-content-hash = "3fe21ffd36836dddf9434c9335115f5747b81fd7a83cbc44bdb2cc21b62a090d"
+content-hash = "2da1f0f2e9e4c021b8e9bc41119ed6d2f84d42aea8f5162a62e9723cd724c5d4"

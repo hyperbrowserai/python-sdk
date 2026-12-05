@@ -23,6 +23,7 @@ import cryptography
 import pytest
 from cryptography.hazmat.backends.openssl.backend import backend
 from packaging.markers import Marker
+from packaging.specifiers import SpecifierSet
 
 from hyperbrowser.transport.async_transport import AsyncTransport
 from hyperbrowser.transport.sync import SyncTransport
@@ -71,17 +72,22 @@ def _async_request(url):
 
 def test_cryptography_floor_starts_at_openssl_35_wheels():
     constraints = _cryptography_constraints()
-    # Every range stays on the OpenSSL 3.5 floor.
+    # No range drops below the OpenSSL 3.5 floor. PyPy 3.12 starts at
+    # 51.0.0, the first release with those wheels, which is still above it.
     for _marker, spec in constraints:
-        assert _specifier_allows(spec, (45, 0, 1)), spec
         assert not _specifier_allows(spec, (45, 0, 0)), spec
         assert not _specifier_allows(spec, (41, 0, 0)), spec
+        assert _specifier_allows(spec, (45, 0, 1)) or _specifier_allows(
+            spec, (51, 0, 1)
+        ), spec
 
     # platform_machine on Windows is the CPU, so 32-bit CPython on an AMD64
     # host looks like AMD64. Markers cannot read sys.maxsize.
     cases = (
         ("PyPy", "3.10", "linux", "x86_64", ((45, 0, 7),), ((46, 0, 5),)),
         ("PyPy", "3.11", "linux", "x86_64", ((46, 0, 5), (50, 0, 2)), ((51, 0, 1),)),
+        ("PyPy", "3.12", "linux", "x86_64", ((51, 0, 1),), ((47, 0, 0), (50, 0, 2))),
+        ("PyPy", "3.13", "linux", "aarch64", ((51, 0, 1),), ((47, 0, 0),)),
         (
             "CPython",
             "3.12",
@@ -127,6 +133,41 @@ def test_cryptography_floor_starts_at_openssl_35_wheels():
                 machine,
                 version,
             )
+
+
+def test_lock_keeps_pypy312_and_python315_on_published_wheels():
+    # Poetry can merge a broad range with the Python 3.8 solution. These
+    # are the environments that merge got wrong.
+    cases = (
+        ("cryptography", "PyPy", "3.10", "linux", "x86_64", "45.0.7"),
+        ("cryptography", "PyPy", "3.11", "linux", "x86_64", "50.0.2"),
+        ("cryptography", "PyPy", "3.12", "linux", "x86_64", "51.0.1"),
+        ("cryptography", "CPython", "3.15", "win32", "AMD64", "48.0.1"),
+        ("cryptography", "CPython", "3.15", "darwin", "x86_64", "48.0.1"),
+        ("cffi", "CPython", "3.9", "win32", "AMD64", "2.0.0"),
+        ("cffi", "CPython", "3.15", "win32", "AMD64", "2.1.1"),
+        ("cffi", "CPython", "3.15", "darwin", "x86_64", "2.1.1"),
+        ("cffi", "CPython", "3.15", "linux", "x86_64", "2.1.1"),
+    )
+    for (
+        package,
+        implementation,
+        python_version,
+        sys_platform,
+        machine,
+        expected,
+    ) in cases:
+        selected = _locked_versions(
+            package, implementation, python_version, sys_platform, machine
+        )
+        assert selected == [expected], (
+            package,
+            implementation,
+            python_version,
+            sys_platform,
+            machine,
+            selected,
+        )
 
 
 def test_installed_cryptography_predicts_x25519mlkem768_keyshare():
@@ -292,6 +333,41 @@ def _matching_cryptography_spec(
     ]
     assert len(matches) == 1, (implementation, python_version, sys_platform, machine)
     return matches[0]
+
+
+def _locked_versions(package, implementation, python_version, sys_platform, machine):
+    environment = {
+        "implementation_name": implementation.lower(),
+        "implementation_version": "0",
+        "os_name": "nt" if sys_platform == "win32" else "posix",
+        "platform_machine": machine,
+        "platform_release": "",
+        "platform_system": "",
+        "platform_version": "",
+        "python_full_version": python_version + ".2",
+        "platform_python_implementation": implementation,
+        "python_version": python_version,
+        "sys_platform": sys_platform,
+    }
+    selected = []
+    text = (ROOT / "poetry.lock").read_text(encoding="utf-8")
+    for chunk in text.split("[[package]]"):
+        name = re.search(r'(?m)^name = "([^"]+)"', chunk)
+        if name is None or name.group(1) != package:
+            continue
+        version = re.search(r'(?m)^version = "([^"]+)"', chunk).group(1)
+        marker_match = re.search(r'(?m)^markers = "(.*)"$', chunk)
+        if marker_match is not None:
+            marker = marker_match.group(1).replace('\\"', '"')
+            if not Marker(marker).evaluate(environment):
+                continue
+        python_versions = re.search(r'(?m)^python-versions = "(.*)"$', chunk)
+        if python_versions is not None:
+            requires = SpecifierSet(python_versions.group(1))
+            if not requires.contains(python_version + ".2"):
+                continue
+        selected.append(version)
+    return selected
 
 
 def _cryptography_constraints():

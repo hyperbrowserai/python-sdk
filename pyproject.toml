@@ -24,11 +24,23 @@ typing-extensions = ">=4.0,<5"
 # On Windows, platform_machine is the CPU (AMD64 for 32-bit Python on a
 # 64-bit host). Markers cannot see interpreter bitness, so every CPython
 # on Windows shares the last release that still ships win32 wheels.
+# PyPy 3.12+ is its own range. 51.0.0 is the first release with PyPy 3.12
+# wheels; leaving it in the open range makes Poetry share the Python 3.8
+# solution, which is 47.0.0 and has no PyPy 3.12 wheels.
+# CPython 3.15 needs cffi 2.1.1 (the 3.15 ABI fix, and the first 3.15
+# wheels). Cryptography 48 only asks for cffi>=2.0.0, so the capped
+# Windows and Intel macOS ranges would otherwise stay on 2.0.0.
+# 2.1.1 requires Python >=3.10, so 3.9 on those platforms stays on 2.0.0.
 cryptography = [
     {version = ">=45.0.1,<=45.0.7", markers = "platform_python_implementation == 'PyPy' and python_version == '3.10'"},
     {version = ">=45.0.1,<=50.0.2", markers = "platform_python_implementation == 'PyPy' and python_version == '3.11'"},
+    {version = ">=51.0.0", markers = "platform_python_implementation == 'PyPy' and python_version >= '3.12'"},
     {version = ">=45.0.1,<=48.0.1", markers = "platform_python_implementation == 'CPython' and ((sys_platform == 'darwin' and platform_machine == 'x86_64') or sys_platform == 'win32')"},
-    {version = ">=45.0.1", markers = "(platform_python_implementation != 'PyPy' or python_version != '3.10') and (platform_python_implementation != 'PyPy' or python_version != '3.11') and (platform_python_implementation != 'CPython' or ((sys_platform != 'darwin' or platform_machine != 'x86_64') and sys_platform != 'win32'))"},
+    {version = ">=45.0.1", markers = "(platform_python_implementation != 'PyPy' or python_version != '3.10') and (platform_python_implementation != 'PyPy' or python_version != '3.11') and (platform_python_implementation != 'PyPy' or python_version < '3.12') and (platform_python_implementation != 'CPython' or ((sys_platform != 'darwin' or platform_machine != 'x86_64') and sys_platform != 'win32'))"},
+]
+cffi = [
+    {version = ">=2.0.0,<2.1.0", markers = "python_version >= '3.9' and python_version < '3.15' and platform_python_implementation == 'CPython' and ((sys_platform == 'darwin' and platform_machine == 'x86_64') or sys_platform == 'win32')"},
+    {version = ">=2.1.1", markers = "python_version >= '3.15' and platform_python_implementation != 'PyPy'"},
 ]
 
 
