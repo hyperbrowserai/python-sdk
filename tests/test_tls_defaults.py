@@ -1,35 +1,68 @@
-"""Default HTTPS stays on the TLS library's group list.
+"""Declarative TLS policy, wheel OpenSSL floor, and connection crypto telemetry tests.
 
 cryptography 45.0.1 is the first release whose wheels are built with OpenSSL
 3.5.0. From that release on, the default client group list predicts an
 X25519MLKEM768 key share. GHSA-r6ph-v2qm-q3c2 (CVE-2026-26007) affects every
 release through 46.0.4 and is fixed in 46.0.5. Platforms that still have
 wheels for 46.0.5 or newer are allowed to install those releases. PyPy 3.10
-has no such wheel, so that platform keeps the 45.0.7 ceiling. The SDK does
-not install a TLS stack of its own: httpx uses the interpreter default,
-which offers the same hybrid when that OpenSSL is 3.5 or newer.
+has no such wheel, so that platform keeps the 45.0.7 ceiling.
+
+For outbound HTTPS connections, Hyperbrowser and AsyncHyperbrowser apply a
+declarative TLS policy (defaulting to ``{"v1.2": "*", "v1.3": "*"}`` with
+``HYPERBROWSER_TLS_POLICY`` env fallback) and support opt-in ``tls_handshake``
+telemetry via ``log_tls`` / ``HYPERBROWSER_LOG_TLS=1`` / ``on_tls_handshake``.
 """
 
 import asyncio
+import datetime
+import ipaddress
+import json
+import logging
 import os
 import re
 import socket
 import ssl
+import tempfile
 import threading
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cryptography
 import pytest
+from cryptography import x509
 from cryptography.hazmat.backends.openssl.backend import backend
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.x509.oid import NameOID
 from packaging.markers import Marker
 from packaging.specifiers import SpecifierSet
 
+from hyperbrowser import (
+    CLOUDFLARE_TLS12_CIPHERS,
+    AsyncHyperbrowser,
+    ClientConfig,
+    Hyperbrowser,
+    HyperbrowserError,
+    build_ssl_context,
+    parse_tls_policy,
+)
+from hyperbrowser.tls import (
+    TLS_LOGGER_NAME,
+    apply_tls_policy,
+    extract_tls_handshake_event,
+    inspect_peer_certificate_der,
+)
 from hyperbrowser.transport.async_transport import AsyncTransport
 from hyperbrowser.transport.sync import SyncTransport
 
-# IANA TLS Supported Groups identifier for X25519MLKEM768.
+# IANA TLS Supported Groups identifiers.
 X25519MLKEM768 = 0x11EC
+SECP256R1 = 0x0017
+SECP384R1 = 0x0018
+X25519_GROUP = 0x001D
+
 # OpenSSL marks a default client key share with "*".
 X25519MLKEM768_KEY_SHARE = b"?*X25519MLKEM768"
 OPENSSL_35 = (3, 5, 0)
@@ -47,8 +80,8 @@ _PROXY_ENV = (
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _sync_request(url):
-    transport = SyncTransport("test-key")
+def _sync_request(url, tls_policy=None):
+    transport = SyncTransport("test-key", tls_policy=tls_policy)
     try:
         transport.client.get(url, timeout=2)
     except Exception:
@@ -57,9 +90,9 @@ def _sync_request(url):
         transport.close()
 
 
-def _async_request(url):
+def _async_request(url, tls_policy=None):
     async def run():
-        transport = AsyncTransport("test-key")
+        transport = AsyncTransport("test-key", tls_policy=tls_policy)
         try:
             await transport.client.get(url, timeout=2)
         except Exception:
@@ -198,6 +231,623 @@ def test_sdk_https_client_offers_x25519mlkem768_by_default(request_https):
 
     assert groups[0] == X25519MLKEM768
     assert X25519MLKEM768 in shares
+
+
+# ---------------------------------------------------------------------------
+# Declarative TLS policy validation & SSLContext construction tests
+# ---------------------------------------------------------------------------
+
+
+def test_default_tls_policy_sets_cloudflare_parity_versions_and_ciphers(monkeypatch):
+    monkeypatch.delenv("HYPERBROWSER_TLS_POLICY", raising=False)
+    ctx = build_ssl_context()
+    assert ctx.minimum_version == ssl.TLSVersion.TLSv1_2
+    assert ctx.maximum_version == ssl.TLSVersion.TLSv1_3
+
+    tls12_ciphers = [
+        cipher["name"]
+        for cipher in ctx.get_ciphers()
+        if cipher.get("protocol") != "TLSv1.3"
+    ]
+    assert tuple(tls12_ciphers) == CLOUDFLARE_TLS12_CIPHERS
+    # Verify no static RSA, 3DES, or CBC/SHA-1 suites are enabled.
+    for name in tls12_ciphers:
+        assert name.startswith("ECDHE-"), name
+        assert "GCM" in name or "CHACHA20-POLY1305" in name, name
+        assert "3DES" not in name and "CBC" not in name, name
+
+
+def test_tls_policy_version_aliases_and_env_precedence(monkeypatch):
+    monkeypatch.setenv("HYPERBROWSER_TLS_POLICY", '{"TLSv1.3": "*"}')
+
+    env_ctx = build_ssl_context()
+    assert env_ctx.minimum_version == ssl.TLSVersion.TLSv1_3
+    assert env_ctx.maximum_version == ssl.TLSVersion.TLSv1_3
+
+    # Explicit client argument overrides HYPERBROWSER_TLS_POLICY.
+    override_ctx = build_ssl_context('{"1.2": ["*"], "1.3": []}')
+    assert override_ctx.minimum_version == ssl.TLSVersion.TLSv1_2
+    assert override_ctx.maximum_version == ssl.TLSVersion.TLSv1_2
+
+
+@pytest.mark.parametrize(
+    "invalid_policy",
+    [
+        {},
+        {"v1.2": [], "v1.3": None},
+        {"v1.3": []},
+        "",
+        "{malformed-json",
+        '["v1.3"]',
+        {"v1.0": "*"},
+        {"v1.1": "*"},
+        {"v1.3": "*", "TLSv1.3": "*"},
+        {"v1.2": 123},
+        {"v1.3": True},
+        {"v1.3": ["*", "X25519"]},
+        {"v1.3": ["UNKNOWN_GROUP"]},
+        {"v1.2": ["UNKNOWN_CIPHER"]},
+        {"v1.2": ["ALL"]},
+        {"v1.2": ["X25519MLKEM768"]},
+        {"v1.2": ["TLS_AES_128_GCM_SHA256"]},
+        {"v1.3": ["ECDHE-RSA-AES128-GCM-SHA256"]},
+    ],
+)
+def test_invalid_tls_policy_rejected_across_sync_and_async_clients(invalid_policy):
+    with pytest.raises(ValueError):
+        parse_tls_policy(invalid_policy)
+
+    with pytest.raises(ValueError):
+        Hyperbrowser(api_key="test-key", tls_policy=invalid_policy)
+
+    with pytest.raises(ValueError):
+        AsyncHyperbrowser(api_key="test-key", tls_policy=invalid_policy)
+
+
+def test_explicit_pqc_group_policy_strictly_enforced_or_raises():
+    probe = ssl.create_default_context()
+    set_groups_fn = getattr(probe, "set_groups", None)
+    runtime_supports_explicit_pqc = False
+    if callable(set_groups_fn):
+        try:
+            set_groups_fn("X25519MLKEM768")
+            runtime_supports_explicit_pqc = True
+        except (ValueError, ssl.SSLError):
+            runtime_supports_explicit_pqc = False
+
+    if runtime_supports_explicit_pqc:
+        groups, shares = _client_hello_groups(
+            lambda url: _sync_request(url, tls_policy={"v1.3": ["X25519MLKEM768"]})
+        )
+        assert groups == [X25519MLKEM768]
+        assert shares == [X25519MLKEM768]
+    else:
+        with pytest.raises((ValueError, ssl.SSLError)):
+            Hyperbrowser(api_key="test-key", tls_policy={"v1.3": ["X25519MLKEM768"]})
+        with pytest.raises((ValueError, ssl.SSLError)):
+            AsyncHyperbrowser(
+                api_key="test-key", tls_policy={"v1.3": ["X25519MLKEM768"]}
+            )
+
+
+def test_wildcard_pqc_group_preference_and_openssl30_fallback():
+    class FakeSSLContext:
+        def __init__(self, support_pqc: bool):
+            self.support_pqc = support_pqc
+            self.minimum_version = None
+            self.maximum_version = None
+            self.ciphers: Optional[str] = None
+            self.groups_tried: List[str] = []
+            self.active_groups: Optional[str] = None
+
+        def set_ciphers(self, cipher_list: str) -> None:
+            self.ciphers = cipher_list
+
+        def set_groups(self, group_list: str) -> None:
+            self.groups_tried.append(group_list)
+            if "X25519MLKEM768" in group_list and not self.support_pqc:
+                raise ssl.SSLError("unknown group X25519MLKEM768")
+            self.active_groups = group_list
+
+    modern_ctx = FakeSSLContext(support_pqc=True)
+    apply_tls_policy(modern_ctx, {"v1.2": "*", "v1.3": "*"})  # type: ignore[arg-type]
+    assert modern_ctx.active_groups == "X25519MLKEM768:X25519:P-256:P-384"
+
+    legacy_ctx = FakeSSLContext(support_pqc=False)
+    apply_tls_policy(legacy_ctx, {"v1.2": "*", "v1.3": "*"})  # type: ignore[arg-type]
+    assert legacy_ctx.groups_tried[0] == "X25519MLKEM768:X25519:P-256:P-384"
+    assert legacy_ctx.active_groups == "X25519:P-256:P-384"
+
+    strict_ctx = FakeSSLContext(support_pqc=False)
+    with pytest.raises(ValueError, match="X25519MLKEM768"):
+        apply_tls_policy(strict_ctx, {"v1.3": ["X25519MLKEM768"]})  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("request_fn", (_sync_request, _async_request))
+def test_explicit_classical_curve_policy_restricts_client_hello_groups(request_fn):
+    groups, _ = _client_hello_groups(
+        lambda url: request_fn(url, tls_policy={"v1.3": ["P-256"]})
+    )
+    assert groups == [SECP256R1]
+
+
+# ---------------------------------------------------------------------------
+# Local TLS server handshake & telemetry tests (sync + async)
+# ---------------------------------------------------------------------------
+
+
+def _generate_self_signed_cert(
+    *,
+    key_type: str = "ec",
+    extra_extensions: Sequence[Tuple[str, bytes]] = (),
+) -> Tuple[str, str, bytes]:
+    if key_type == "rsa":
+        private_key: Any = rsa.generate_private_key(
+            public_exponent=65537, key_size=2048
+        )
+    else:
+        private_key = ec.generate_private_key(ec.SECP256R1())
+
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(hours=1))
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [
+                    x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
+                    x509.DNSName("localhost"),
+                ]
+            ),
+            critical=False,
+        )
+    )
+    for oid_str, raw_val in extra_extensions:
+        builder = builder.add_extension(
+            x509.UnrecognizedExtension(x509.ObjectIdentifier(oid_str), raw_val),
+            critical=False,
+        )
+
+    cert = builder.sign(private_key, hashes.SHA256())
+    pem_cert = cert.public_bytes(serialization.Encoding.PEM)
+    der_cert = cert.public_bytes(serialization.Encoding.DER)
+    pem_key = private_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    )
+
+    cert_file = tempfile.NamedTemporaryFile(suffix=".pem", delete=False)
+    key_file = tempfile.NamedTemporaryFile(suffix=".key", delete=False)
+    try:
+        cert_file.write(pem_cert)
+        cert_file.close()
+        key_file.write(pem_key)
+        key_file.close()
+    except Exception:
+        os.unlink(cert_file.name)
+        os.unlink(key_file.name)
+        raise
+    return cert_file.name, key_file.name, der_cert
+
+
+class _LocalTLSHTTPServer(HTTPServer):
+    allow_reuse_address = True
+
+    def get_request(self):
+        newsock, fromaddr = self.socket.accept()
+        newsock.settimeout(3)
+        wrapped = self.ssl_ctx.wrap_socket(newsock, server_side=True)  # type: ignore[attr-defined]
+        return wrapped, fromaddr
+
+
+@contextmanager
+def _local_tls_api_server(
+    *,
+    key_type: str = "ec",
+    min_version: Optional[ssl.TLSVersion] = None,
+    max_version: Optional[ssl.TLSVersion] = None,
+    ciphers: Optional[str] = None,
+    extra_extensions: Sequence[Tuple[str, bytes]] = (),
+):
+    cert_path, key_path, _ = _generate_self_signed_cert(
+        key_type=key_type, extra_extensions=extra_extensions
+    )
+    negotiated: List[Dict[str, Any]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def _respond(self, payload: Dict[str, Any]) -> None:
+            content_length = int(self.headers.get("Content-Length", "0"))
+            if content_length > 0:
+                self.rfile.read(content_length)
+            if isinstance(self.connection, ssl.SSLSocket):
+                cipher_info = self.connection.cipher()
+                negotiated.append(
+                    {
+                        "tls_version": self.connection.version(),
+                        "cipher_suite": cipher_info[0] if cipher_info else None,
+                    }
+                )
+            encoded = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def do_POST(self) -> None:
+            self._respond({"jobId": "job_tls_123"})
+
+        def do_GET(self) -> None:
+            self._respond({"status": "completed"})
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    srv_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    srv_ctx.load_cert_chain(cert_path, key_path)
+    if min_version is not None:
+        srv_ctx.minimum_version = min_version
+    if max_version is not None:
+        srv_ctx.maximum_version = max_version
+    if ciphers is not None:
+        srv_ctx.set_ciphers(ciphers)
+
+    httpd = _LocalTLSHTTPServer(("127.0.0.1", 0), Handler)
+    httpd.ssl_ctx = srv_ctx  # type: ignore[attr-defined]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"https://127.0.0.1:{httpd.server_address[1]}"
+
+    try:
+        with _without_proxy_env():
+            prev_cert_file = os.environ.get("SSL_CERT_FILE")
+            os.environ["SSL_CERT_FILE"] = cert_path
+            try:
+                yield base_url, negotiated
+            finally:
+                if prev_cert_file is None:
+                    os.environ.pop("SSL_CERT_FILE", None)
+                else:
+                    os.environ["SSL_CERT_FILE"] = prev_cert_file
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(2)
+        os.unlink(cert_path)
+        os.unlink(key_path)
+
+
+def _exercise_client_scrape(
+    *,
+    is_async: bool,
+    base_url: str,
+    api_key: str = "hb_secret_key_never_logged",
+    tls_policy: Any = None,
+    log_tls: Optional[bool] = None,
+    on_tls_handshake: Any = None,
+    calls: int = 1,
+) -> None:
+    if not is_async:
+        client = Hyperbrowser(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=5,
+            tls_policy=tls_policy,
+            log_tls=log_tls,
+            on_tls_handshake=on_tls_handshake,
+        )
+        try:
+            for _ in range(calls):
+                started = client.scrape.start({"url": "https://example.com"})
+                assert started.job_id == "job_tls_123"
+        finally:
+            client.close()
+        return
+
+    async def _run() -> None:
+        async with AsyncHyperbrowser(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=5,
+            tls_policy=tls_policy,
+            log_tls=log_tls,
+            on_tls_handshake=on_tls_handshake,
+        ) as client:
+            for _ in range(calls):
+                started = await client.scrape.start({"url": "https://example.com"})
+                assert started.job_id == "job_tls_123"
+
+    asyncio.run(_run())
+
+
+@pytest.mark.parametrize("is_async", (False, True))
+def test_default_cloudflare_parity_negotiates_tls13_and_falls_back_to_tls12_ecdhe(
+    is_async: bool,
+):
+    with _local_tls_api_server() as (base_url, negotiated):
+        _exercise_client_scrape(is_async=is_async, base_url=base_url)
+    assert len(negotiated) == 1
+    assert negotiated[0]["tls_version"] == "TLSv1.3"
+    assert negotiated[0]["cipher_suite"].startswith("TLS_")
+
+    with _local_tls_api_server(
+        min_version=ssl.TLSVersion.TLSv1_2,
+        max_version=ssl.TLSVersion.TLSv1_2,
+    ) as (base_url_12, negotiated_12):
+        _exercise_client_scrape(is_async=is_async, base_url=base_url_12)
+    assert len(negotiated_12) == 1
+    assert negotiated_12[0]["tls_version"] == "TLSv1.2"
+    assert negotiated_12[0]["cipher_suite"] in CLOUDFLARE_TLS12_CIPHERS
+
+
+@pytest.mark.parametrize("is_async", (False, True))
+def test_tls13_only_policy_succeeds_on_tls13_and_rejects_tls12_server(is_async: bool):
+    with _local_tls_api_server(
+        min_version=ssl.TLSVersion.TLSv1_3,
+        max_version=ssl.TLSVersion.TLSv1_3,
+    ) as (base_url_13, negotiated_13):
+        _exercise_client_scrape(
+            is_async=is_async,
+            base_url=base_url_13,
+            tls_policy={"v1.3": "*"},
+        )
+    assert negotiated_13[0]["tls_version"] == "TLSv1.3"
+
+    with _local_tls_api_server(
+        min_version=ssl.TLSVersion.TLSv1_2,
+        max_version=ssl.TLSVersion.TLSv1_2,
+    ) as (base_url_12, _):
+        with pytest.raises(HyperbrowserError):
+            _exercise_client_scrape(
+                is_async=is_async,
+                base_url=base_url_12,
+                tls_policy={"v1.3": "*"},
+            )
+
+
+@pytest.mark.parametrize("is_async", (False, True))
+def test_tls12_only_policy_negotiates_tls12_and_rejects_tls13_only_server(
+    is_async: bool,
+):
+    with _local_tls_api_server() as (base_url, negotiated):
+        _exercise_client_scrape(
+            is_async=is_async,
+            base_url=base_url,
+            tls_policy={"v1.2": "*"},
+        )
+    assert negotiated[0]["tls_version"] == "TLSv1.2"
+    assert negotiated[0]["cipher_suite"] in CLOUDFLARE_TLS12_CIPHERS
+
+    with _local_tls_api_server(
+        min_version=ssl.TLSVersion.TLSv1_3,
+        max_version=ssl.TLSVersion.TLSv1_3,
+    ) as (base_url_13, _):
+        with pytest.raises(HyperbrowserError):
+            _exercise_client_scrape(
+                is_async=is_async,
+                base_url=base_url_13,
+                tls_policy={"v1.2": "*"},
+            )
+
+
+@pytest.mark.parametrize("is_async", (False, True))
+@pytest.mark.parametrize("policy", (None, {"v1.2": "*"}))
+def test_cloudflare_parity_rejects_static_rsa_tls12_server(is_async: bool, policy: Any):
+    with _local_tls_api_server(
+        key_type="rsa",
+        min_version=ssl.TLSVersion.TLSv1_2,
+        max_version=ssl.TLSVersion.TLSv1_2,
+        ciphers="AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA",
+    ) as (base_url, negotiated):
+        with pytest.raises(HyperbrowserError):
+            _exercise_client_scrape(
+                is_async=is_async,
+                base_url=base_url,
+                tls_policy=policy,
+            )
+    assert negotiated == []
+
+
+@pytest.mark.parametrize("is_async", (False, True))
+def test_explicit_tls12_cipher_and_curve_policy_enforced(is_async: bool):
+    explicit_policy = {
+        "v1.2": ["TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", "P-256"],
+        "v1.3": [],
+    }
+    with _local_tls_api_server(key_type="ec") as (base_url, negotiated):
+        _exercise_client_scrape(
+            is_async=is_async,
+            base_url=base_url,
+            tls_policy=explicit_policy,
+        )
+    assert negotiated == [
+        {
+            "tls_version": "TLSv1.2",
+            "cipher_suite": "ECDHE-ECDSA-AES128-GCM-SHA256",
+        }
+    ]
+
+    # ECDSA-only TLS 1.2 cipher policy rejects an RSA-cert TLS 1.2 server.
+    with _local_tls_api_server(
+        key_type="rsa",
+        min_version=ssl.TLSVersion.TLSv1_2,
+        max_version=ssl.TLSVersion.TLSv1_2,
+    ) as (rsa_url, _):
+        with pytest.raises(HyperbrowserError):
+            _exercise_client_scrape(
+                is_async=is_async,
+                base_url=rsa_url,
+                tls_policy=explicit_policy,
+            )
+
+
+@pytest.mark.parametrize("is_async", (False, True))
+def test_tls_handshake_telemetry_quiet_by_default_and_deduplicates_pooled_connections(
+    is_async: bool,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.delenv("HYPERBROWSER_LOG_TLS", raising=False)
+    secret_key = "hb_live_top_secret_token_value"
+
+    # 1. Default client is completely quiet on hyperbrowser.tls and stdout/stderr.
+    with caplog.at_level(logging.INFO, logger=TLS_LOGGER_NAME):
+        with _local_tls_api_server() as (base_url, _):
+            _exercise_client_scrape(
+                is_async=is_async,
+                base_url=base_url,
+                api_key=secret_key,
+                calls=2,
+            )
+    assert [r for r in caplog.records if r.name == TLS_LOGGER_NAME] == []
+    captured_io = capsys.readouterr()
+    assert captured_io.out == ""
+    assert captured_io.err == ""
+
+    # 2. Opt-in via HYPERBROWSER_LOG_TLS=1 + on_tls_handshake logs once per pooled
+    # TLS connection and never leaks API keys/tokens.
+    events: List[Dict[str, Any]] = []
+    monkeypatch.setenv("HYPERBROWSER_LOG_TLS", "1")
+    caplog.clear()
+
+    with _local_tls_api_server() as (base_url, _):
+        _exercise_client_scrape(
+            is_async=is_async,
+            base_url=base_url,
+            api_key=secret_key,
+            on_tls_handshake=events.append,
+            calls=2,
+        )
+
+    assert len(events) == 1
+    handshake = events[0]
+    assert handshake["event"] == "tls_handshake"
+    assert handshake["component"] == "python-sdk"
+    assert handshake["host"] == "127.0.0.1"
+    assert isinstance(handshake["port"], int)
+    assert handshake["tls_version"] == "TLSv1.3"
+    assert handshake["cipher_suite"].startswith("TLS_")
+    assert handshake["key_exchange"] is None or isinstance(
+        handshake["key_exchange"], str
+    )
+    assert isinstance(handshake["is_pqc"], bool)
+    assert handshake["cert_sig_alg"] == "ecdsa-with-SHA256"
+    assert handshake["cert_key_alg"] == "id-ecPublicKey"
+    assert handshake["mtc_indicated"] is False
+
+    tls_records = [r for r in caplog.records if r.name == TLS_LOGGER_NAME]
+    assert len(tls_records) == 1
+    logged_json = json.loads(tls_records[0].getMessage())
+    assert logged_json == handshake
+    assert secret_key not in tls_records[0].getMessage()
+    assert secret_key not in repr(tls_records[0].__dict__)
+
+
+@pytest.mark.parametrize("is_async", (False, True))
+def test_tls_handshake_telemetry_detects_merkle_tree_certificate_extensions(
+    is_async: bool,
+    caplog: pytest.LogCaptureFixture,
+):
+    events: List[Dict[str, Any]] = []
+
+    async def async_callback(event: Dict[str, Any]) -> None:
+        events.append(event)
+
+    callback: Any = async_callback if is_async else events.append
+    caplog.clear()
+    with _local_tls_api_server(
+        extra_extensions=(("1.3.6.1.4.1.44363.47.1", b"\x04\x02\x00\x01"),)
+    ) as (base_url, _):
+        _exercise_client_scrape(
+            is_async=is_async,
+            base_url=base_url,
+            log_tls=True,
+            on_tls_handshake=callback,
+        )
+
+    assert len(events) == 1
+    assert events[0]["mtc_indicated"] is True
+    tls_records = [r for r in caplog.records if r.name == TLS_LOGGER_NAME]
+    assert len(tls_records) == 1
+    assert json.loads(tls_records[0].getMessage())["mtc_indicated"] is True
+
+
+def test_certificate_and_group_helpers_detect_mldsa_and_pqc_key_exchange():
+    # Verify PQC and classical group extraction when SSLObject.group() is exposed.
+    class FakePQCObject:
+        def version(self) -> str:
+            return "TLSv1.3"
+
+        def cipher(self) -> Tuple[str, str, int]:
+            return ("TLS_AES_256_GCM_SHA384", "TLSv1.3", 256)
+
+        def group(self) -> str:
+            return "X25519MLKEM768"
+
+        def getpeercert(self, binary_form: bool = False) -> Optional[bytes]:
+            return None
+
+    pqc_event = extract_tls_handshake_event(
+        FakePQCObject(), host="api.hyperbrowser.ai", port=443
+    )
+    assert pqc_event["key_exchange"] == "X25519MLKEM768"
+    assert pqc_event["is_pqc"] is True
+    assert pqc_event["mtc_indicated"] is False
+
+    # Verify ML-DSA-65 certificate detection when cryptography supports ML-DSA.
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+    except ImportError:
+        return
+
+    mldsa_key = mldsa.MLDSA65PrivateKey.generate()
+    subject = issuer = x509.Name(
+        [x509.NameAttribute(NameOID.COMMON_NAME, "mtc.hyperbrowser.ai")]
+    )
+    now = datetime.datetime.now(datetime.timezone.utc)
+    mldsa_cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(mldsa_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(hours=1))
+        .sign(mldsa_key, None)
+    )
+    sig_alg, key_alg, mtc_flag = inspect_peer_certificate_der(
+        mldsa_cert.public_bytes(serialization.Encoding.DER)
+    )
+    assert sig_alg == "ML-DSA-65"
+    assert key_alg == "ML-DSA-65"
+    assert mtc_flag is True
+
+    # Also verify ClientConfig passthrough.
+    cfg = ClientConfig(
+        api_key="test-key",
+        tls_policy={"v1.3": "*"},
+        log_tls=False,
+    )
+    client = Hyperbrowser(config=cfg)
+    try:
+        assert client.transport.ssl_context.minimum_version == ssl.TLSVersion.TLSv1_3
+    finally:
+        client.close()
+
+
+# ---------------------------------------------------------------------------
+# ClientHello wire parser & pyproject / poetry.lock helpers
+# ---------------------------------------------------------------------------
 
 
 def _client_hello_groups(request_https):

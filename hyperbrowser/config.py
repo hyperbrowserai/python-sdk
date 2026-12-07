@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 from typing import Optional
 import os
+import ssl
+
+from .tls import TLSHandshakeCallback, TLSPolicyInput
 
 
 @dataclass
@@ -10,6 +13,10 @@ class ClientConfig:
     api_key: str
     base_url: str = "https://api.hyperbrowser.ai"
     runtime_proxy_override: Optional[str] = None
+    tls_policy: Optional[TLSPolicyInput] = None
+    log_tls: Optional[bool] = None
+    on_tls_handshake: Optional[TLSHandshakeCallback] = None
+    ssl_context: Optional[ssl.SSLContext] = None
 
     @classmethod
     def from_env(cls) -> "ClientConfig":

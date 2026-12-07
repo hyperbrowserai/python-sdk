@@ -1,6 +1,8 @@
+import ssl
 from typing import Optional
 
 from ..config import ClientConfig
+from ..tls import TLSHandshakeCallback, TLSPolicyInput
 from ..transport.sync import SyncTransport
 from .base import HyperbrowserBase
 from .managers.sync_manager.web import WebManager
@@ -22,6 +24,8 @@ from .managers.sync_manager.volume import VolumeManager
 class Hyperbrowser(HyperbrowserBase):
     """Synchronous Hyperbrowser client"""
 
+    transport: SyncTransport
+
     def __init__(
         self,
         config: Optional[ClientConfig] = None,
@@ -29,6 +33,10 @@ class Hyperbrowser(HyperbrowserBase):
         base_url: Optional[str] = None,
         timeout: Optional[int] = 30,
         runtime_proxy_override: Optional[str] = None,
+        tls_policy: Optional[TLSPolicyInput] = None,
+        log_tls: Optional[bool] = None,
+        on_tls_handshake: Optional[TLSHandshakeCallback] = None,
+        ssl_context: Optional[ssl.SSLContext] = None,
     ):
         super().__init__(
             SyncTransport,
@@ -36,6 +44,10 @@ class Hyperbrowser(HyperbrowserBase):
             api_key,
             base_url,
             runtime_proxy_override,
+            tls_policy=tls_policy,
+            log_tls=log_tls,
+            on_tls_handshake=on_tls_handshake,
+            ssl_context=ssl_context,
         )
         self.timeout = timeout or 30
         self.transport.client.timeout = timeout

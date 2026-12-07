@@ -1,9 +1,19 @@
+import os
+import ssl
 import time
 
 import httpx
 from typing import Optional
 
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.tls import (
+    TLS_POLICY_ENV_VAR,
+    TLSHandshakeCallback,
+    TLSPolicyInput,
+    apply_tls_policy,
+    build_httpx_tls_event_hooks,
+    build_ssl_context,
+)
 from hyperbrowser.sandbox_common import (
     RETRYABLE_STATUS_CODES,
     error_payload_code,
@@ -21,8 +31,34 @@ from .base import TransportStrategy, APIResponse
 class SyncTransport(TransportStrategy):
     """Synchronous transport implementation using httpx"""
 
-    def __init__(self, api_key: str):
-        self.client = httpx.Client(headers={"x-api-key": api_key})
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        tls_policy: Optional[TLSPolicyInput] = None,
+        ssl_context: Optional[ssl.SSLContext] = None,
+        log_tls: Optional[bool] = None,
+        on_tls_handshake: Optional[TLSHandshakeCallback] = None,
+    ):
+        if ssl_context is not None:
+            has_policy = tls_policy is not None or bool(
+                os.environ.get(TLS_POLICY_ENV_VAR, "").strip()
+            )
+            ctx = (
+                apply_tls_policy(ssl_context, tls_policy) if has_policy else ssl_context
+            )
+        else:
+            ctx = build_ssl_context(tls_policy)
+        self.ssl_context = ctx
+        self.client = httpx.Client(
+            headers={"x-api-key": api_key},
+            verify=ctx,
+            event_hooks=build_httpx_tls_event_hooks(
+                log_tls=log_tls,
+                on_tls_handshake=on_tls_handshake,
+                is_async=False,
+            ),
+        )
 
     def _handle_response(self, response: httpx.Response) -> APIResponse:
         try:

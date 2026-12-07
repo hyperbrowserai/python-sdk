@@ -1,7 +1,9 @@
+import ssl
 from abc import ABC, abstractmethod
-from typing import Optional, TypeVar, Generic, Type, Union
+from typing import Any, Generic, Optional, Type, TypeVar, Union
 
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.tls import TLSHandshakeCallback, TLSPolicyInput
 
 T = TypeVar("T")
 
@@ -37,11 +39,19 @@ class TransportStrategy(ABC):
     """Abstract base class for different transport implementations"""
 
     @abstractmethod
-    def __init__(self, api_key: str):
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        tls_policy: Optional[TLSPolicyInput] = None,
+        ssl_context: Optional[ssl.SSLContext] = None,
+        log_tls: Optional[bool] = None,
+        on_tls_handshake: Optional[TLSHandshakeCallback] = None,
+    ):
         pass
 
     @abstractmethod
-    def close(self) -> None:
+    def close(self) -> Any:
         pass
 
     @abstractmethod
