@@ -176,7 +176,9 @@ class NormalizedTLSPolicy:
         tls13_ciphers: Tuple[str, ...],
         v12_effective_groups: Tuple[str, ...],
         v13_effective_groups: Tuple[str, ...],
-        explicit_groups: Optional[Tuple[str, ...]],
+        preferred_groups: Tuple[str, ...],
+        fallback_groups: Optional[Tuple[str, ...]],
+        strict_groups: bool,
     ) -> None:
         self.enable_tls12 = enable_tls12
         self.enable_tls13 = enable_tls13
@@ -186,7 +188,12 @@ class NormalizedTLSPolicy:
         self.tls13_ciphers = tls13_ciphers
         self.v12_effective_groups = v12_effective_groups
         self.v13_effective_groups = v13_effective_groups
-        self.explicit_groups = explicit_groups
+        self.preferred_groups = preferred_groups
+        self.fallback_groups = fallback_groups
+        self.strict_groups = strict_groups
+        self.explicit_groups: Optional[Tuple[str, ...]] = (
+            preferred_groups if strict_groups else None
+        )
 
 
 def is_log_tls_enabled(log_tls: Optional[bool] = None) -> bool:
@@ -369,39 +376,103 @@ def parse_tls_policy(
         else TLS13_CIPHER_SUITES
     )
 
-    v12_uses_default_groups = wildcard_12 or not groups_12
-    v13_uses_default_groups = wildcard_13 or not groups_13
+    v12_cipher_only = enable_12 and not wildcard_12 and not groups_12
+    v13_cipher_only = enable_13 and not wildcard_13 and not groups_13
 
-    v12_effective_groups: Tuple[str, ...] = (
-        (DEFAULT_CLASSICAL_GROUPS if v12_uses_default_groups else tuple(groups_12))
-        if enable_12
-        else ()
-    )
-    v13_effective_groups: Tuple[str, ...] = (
-        (DEFAULT_TLS13_GROUPS_PQC if v13_uses_default_groups else tuple(groups_13))
-        if enable_13
-        else ()
-    )
+    preferred_groups: Tuple[str, ...]
+    fallback_groups: Optional[Tuple[str, ...]] = None
+    strict_groups = False
 
-    explicit_groups: Optional[Tuple[str, ...]] = None
     if enable_12 and enable_13:
-        v13_classical_groups = tuple(
-            grp for grp in v13_effective_groups if not _KNOWN_GROUPS[grp.lower()][3]
-        )
-        if v13_classical_groups != v12_effective_groups:
-            raise ValueError(
-                "Incompatible TLS 1.2 and TLS 1.3 group policies on shared SSLContext: "
-                f"v1.2 requires classical curves {list(v12_effective_groups)!r}, "
-                f"while v1.3 specifies classical curves {list(v13_classical_groups)!r}"
+        if v12_cipher_only and v13_cipher_only:
+            v12_effective_groups = DEFAULT_CLASSICAL_GROUPS
+            v13_effective_groups = DEFAULT_TLS13_GROUPS_PQC
+            preferred_groups = DEFAULT_TLS13_GROUPS_PQC
+            fallback_groups = DEFAULT_CLASSICAL_GROUPS
+        elif v12_cipher_only and wildcard_13:
+            v12_effective_groups = DEFAULT_CLASSICAL_GROUPS
+            v13_effective_groups = DEFAULT_TLS13_GROUPS_PQC
+            preferred_groups = DEFAULT_TLS13_GROUPS_PQC
+            fallback_groups = DEFAULT_CLASSICAL_GROUPS
+        elif wildcard_12 and v13_cipher_only:
+            v12_effective_groups = DEFAULT_CLASSICAL_GROUPS
+            v13_effective_groups = DEFAULT_TLS13_GROUPS_PQC
+            preferred_groups = DEFAULT_TLS13_GROUPS_PQC
+            fallback_groups = DEFAULT_CLASSICAL_GROUPS
+        elif v12_cipher_only:
+            # v1.3 has explicit groups; v1.2 is cipher-only and adopts v1.3's classical curves.
+            v13_effective_groups = tuple(groups_13)
+            v13_classical_groups = tuple(
+                grp for grp in v13_effective_groups if not _KNOWN_GROUPS[grp.lower()][3]
             )
-        if not v13_uses_default_groups:
-            explicit_groups = v13_effective_groups
+            if not v13_classical_groups:
+                raise ValueError(
+                    "Incompatible TLS 1.2 and TLS 1.3 group policies on shared SSLContext: "
+                    "TLS 1.2 ECDHE requires at least one classical curve, while v1.3 "
+                    f"specifies PQC-only groups {list(v13_effective_groups)!r}"
+                )
+            v12_effective_groups = v13_classical_groups
+            preferred_groups = v13_effective_groups
+            strict_groups = True
+        elif v13_cipher_only:
+            # v1.2 has explicit curves; cipher-only v1.3 adopts v1.2's curves with
+            # default hybrid X25519MLKEM768 preferred ahead when supported.
+            v12_effective_groups = tuple(groups_12)
+            v13_effective_groups = ("X25519MLKEM768",) + v12_effective_groups
+            preferred_groups = v13_effective_groups
+            fallback_groups = v12_effective_groups
+            strict_groups = True
+        else:
+            # Both v1.2 and v1.3 specified curve rules ('*' or explicit curve list).
+            v12_effective_groups = (
+                DEFAULT_CLASSICAL_GROUPS if wildcard_12 else tuple(groups_12)
+            )
+            v13_effective_groups = (
+                DEFAULT_TLS13_GROUPS_PQC if wildcard_13 else tuple(groups_13)
+            )
+            v13_classical_groups = tuple(
+                grp for grp in v13_effective_groups if not _KNOWN_GROUPS[grp.lower()][3]
+            )
+            if v13_classical_groups != v12_effective_groups:
+                v12_desc = (
+                    f"v1.2 '*' requires classical curves {list(v12_effective_groups)!r}"
+                    if wildcard_12
+                    else f"v1.2 specifies classical curves {list(v12_effective_groups)!r}"
+                )
+                v13_desc = (
+                    f"v1.3 '*' uses classical curves {list(v13_classical_groups)!r}"
+                    if wildcard_13
+                    else f"v1.3 specifies classical curves {list(v13_classical_groups)!r}"
+                )
+                raise ValueError(
+                    "Incompatible TLS 1.2 and TLS 1.3 group policies on shared SSLContext: "
+                    f"{v12_desc}, while {v13_desc}"
+                )
+            if wildcard_13:
+                preferred_groups = DEFAULT_TLS13_GROUPS_PQC
+                fallback_groups = DEFAULT_CLASSICAL_GROUPS
+            else:
+                preferred_groups = v13_effective_groups
+                strict_groups = True
     elif enable_13:
-        if not v13_uses_default_groups:
-            explicit_groups = v13_effective_groups
+        v12_effective_groups = ()
+        if wildcard_13 or v13_cipher_only:
+            v13_effective_groups = DEFAULT_TLS13_GROUPS_PQC
+            preferred_groups = DEFAULT_TLS13_GROUPS_PQC
+            fallback_groups = DEFAULT_CLASSICAL_GROUPS
+        else:
+            v13_effective_groups = tuple(groups_13)
+            preferred_groups = v13_effective_groups
+            strict_groups = True
     else:
-        if not v12_uses_default_groups:
-            explicit_groups = v12_effective_groups
+        v13_effective_groups = ()
+        if wildcard_12 or v12_cipher_only:
+            v12_effective_groups = DEFAULT_CLASSICAL_GROUPS
+            preferred_groups = DEFAULT_CLASSICAL_GROUPS
+        else:
+            v12_effective_groups = tuple(groups_12)
+            preferred_groups = v12_effective_groups
+            strict_groups = True
 
     return NormalizedTLSPolicy(
         enable_tls12=enable_12,
@@ -412,7 +483,9 @@ def parse_tls_policy(
         tls13_ciphers=tls13_ciphers,
         v12_effective_groups=v12_effective_groups,
         v13_effective_groups=v13_effective_groups,
-        explicit_groups=explicit_groups,
+        preferred_groups=preferred_groups,
+        fallback_groups=fallback_groups,
+        strict_groups=strict_groups,
     )
 
 
@@ -511,16 +584,21 @@ def apply_tls_policy(
                     f"Failed to configure TLS 1.3 cipher suites {policy.tls13_ciphers!r}: {exc}"
                 ) from exc
 
-    if policy.explicit_groups is not None:
-        _apply_explicit_groups(ctx, policy.explicit_groups)
-    elif policy.enable_tls13:
-        # Prefer hybrid PQC X25519MLKEM768 first, gracefully falling back to
-        # classical ECDHE curves on OpenSSL 3.0 / LibreSSL or Python < 3.14
-        # where SSLContext only keeps OpenSSL's built-in multi-group list.
-        if not _try_set_group_list(ctx, DEFAULT_TLS13_GROUPS_PQC):
-            _try_set_group_list(ctx, DEFAULT_CLASSICAL_GROUPS)
+    if not policy.strict_groups:
+        # Prefer hybrid PQC X25519MLKEM768 first when TLS 1.3 is enabled,
+        # gracefully falling back to classical ECDHE curves on OpenSSL 3.0 /
+        # LibreSSL or Python < 3.14 where SSLContext retains OpenSSL's defaults.
+        if not _try_set_group_list(ctx, policy.preferred_groups):
+            if policy.fallback_groups is not None:
+                _try_set_group_list(ctx, policy.fallback_groups)
+    elif policy.fallback_groups is not None:
+        # Explicit classical curves on v1.2 combined with cipher-only v1.3:
+        # prefer X25519MLKEM768 ahead of v1.2's curves when supported, falling
+        # back to strictly enforcing v1.2's explicit classical curves.
+        if not _try_set_group_list(ctx, policy.preferred_groups):
+            _apply_explicit_groups(ctx, policy.fallback_groups)
     else:
-        _try_set_group_list(ctx, DEFAULT_CLASSICAL_GROUPS)
+        _apply_explicit_groups(ctx, policy.preferred_groups)
 
     return ctx
 

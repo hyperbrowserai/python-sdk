@@ -293,6 +293,7 @@ def test_tls_policy_version_aliases_and_env_precedence(monkeypatch):
         {"v1.2": ["TLS_AES_128_GCM_SHA256"]},
         {"v1.3": ["ECDHE-RSA-AES128-GCM-SHA256"]},
         {"v1.2": "*", "v1.3": ["X25519MLKEM768"]},
+        {"v1.2": ["ECDHE-ECDSA-AES128-GCM-SHA256"], "v1.3": ["X25519MLKEM768"]},
         {"v1.2": ["X25519"], "v1.3": ["P-256"]},
         {"v1.2": "*", "v1.3": ["P-256"]},
         {"v1.2": ["P-256"], "v1.3": "*"},
@@ -394,6 +395,60 @@ def test_wildcard_pqc_group_preference_and_openssl30_fallback():
             {"v1.2": ["P-256"], "v1.3": ["X25519MLKEM768", "P-256"]},
         )  # type: ignore[arg-type]
 
+    # 3) Explicit curves on v1.2 + cipher-only array on v1.3:
+    #    v1.3 constrains ciphers only and adopts v1.2's classical curves with
+    #    default hybrid X25519MLKEM768 ahead on OpenSSL 3.5+, falling back to
+    #    v1.2's explicit classical curves on OpenSSL 3.0.
+    v13_cipher_only_modern = FakeSSLContext(support_pqc=True)
+    apply_tls_policy(
+        v13_cipher_only_modern,
+        {"v1.2": ["P-256"], "v1.3": ["TLS_AES_256_GCM_SHA384"]},
+    )  # type: ignore[arg-type]
+    assert v13_cipher_only_modern.active_groups == "X25519MLKEM768:P-256"
+
+    v13_cipher_only_legacy = FakeSSLContext(support_pqc=False)
+    apply_tls_policy(
+        v13_cipher_only_legacy,
+        {"v1.2": ["P-256"], "v1.3": ["TLS_AES_256_GCM_SHA384"]},
+    )  # type: ignore[arg-type]
+    assert v13_cipher_only_legacy.active_groups == "P-256"
+
+    # 4) Cipher-only array on v1.2 + explicit PQC + classical curves on v1.3:
+    #    v1.2 constrains TLS 1.2 ciphers only and adopts v1.3's classical curves,
+    #    while failing closed if v1.3 is PQC-only with zero classical curves.
+    v12_cipher_only_with_explicit_v13 = FakeSSLContext(support_pqc=True)
+    apply_tls_policy(
+        v12_cipher_only_with_explicit_v13,
+        {
+            "v1.2": ["ECDHE-ECDSA-AES128-GCM-SHA256"],
+            "v1.3": ["X25519MLKEM768", "P-256"],
+        },
+    )  # type: ignore[arg-type]
+    assert v12_cipher_only_with_explicit_v13.ciphers == "ECDHE-ECDSA-AES128-GCM-SHA256"
+    assert v12_cipher_only_with_explicit_v13.active_groups == "X25519MLKEM768:P-256"
+
+    v12_cipher_only_legacy = FakeSSLContext(support_pqc=False)
+    with pytest.raises(ValueError, match="X25519MLKEM768"):
+        apply_tls_policy(
+            v12_cipher_only_legacy,
+            {
+                "v1.2": ["ECDHE-ECDSA-AES128-GCM-SHA256"],
+                "v1.3": ["X25519MLKEM768", "P-256"],
+            },
+        )  # type: ignore[arg-type]
+
+    # Verify accurate error messages for conflicting curve policies.
+    with pytest.raises(ValueError, match=r"v1\.2 '\*' requires classical curves"):
+        parse_tls_policy({"v1.2": "*", "v1.3": ["X25519MLKEM768"]})
+    with pytest.raises(ValueError, match=r"v1\.3 '\*' uses classical curves"):
+        parse_tls_policy({"v1.2": ["P-256"], "v1.3": "*"})
+    with pytest.raises(
+        ValueError, match=r"TLS 1\.2 ECDHE requires at least one classical curve"
+    ):
+        parse_tls_policy(
+            {"v1.2": ["ECDHE-ECDSA-AES128-GCM-SHA256"], "v1.3": ["X25519MLKEM768"]}
+        )
+
 
 @pytest.mark.parametrize("request_fn", (_sync_request, _async_request))
 def test_explicit_classical_curve_policy_restricts_client_hello_groups(request_fn):
@@ -401,6 +456,16 @@ def test_explicit_classical_curve_policy_restricts_client_hello_groups(request_f
         lambda url: request_fn(url, tls_policy={"v1.3": ["P-256"]})
     )
     assert groups == [SECP256R1]
+
+    # Explicit v1.2 curve + cipher-only v1.3 also restricts ClientHello groups
+    # to P-256 on OpenSSL 3.0 (or X25519MLKEM768 + P-256 on OpenSSL 3.5+ with set_groups).
+    groups_combo, _ = _client_hello_groups(
+        lambda url: request_fn(
+            url, tls_policy={"v1.2": ["P-256"], "v1.3": ["TLS_AES_256_GCM_SHA384"]}
+        )
+    )
+    assert SECP256R1 in groups_combo
+    assert set(groups_combo).issubset({X25519MLKEM768, SECP256R1})
 
 
 # ---------------------------------------------------------------------------
@@ -878,6 +943,37 @@ def test_cross_version_compatible_group_and_cipher_policies_handshake(is_async: 
             tls_policy=aligned_curve_policy,
         )
     assert negotiated_aligned[0]["tls_version"] == "TLSv1.3"
+
+    # Explicit v1.2 curve + cipher-only v1.3 array negotiates cleanly.
+    v12_curve_v13_cipher = {"v1.2": ["P-256"], "v1.3": ["TLS_AES_256_GCM_SHA384"]}
+    with _local_tls_api_server() as (base_url_combo1, negotiated_combo1):
+        _exercise_client_scrape(
+            is_async=is_async,
+            base_url=base_url_combo1,
+            tls_policy=v12_curve_v13_cipher,
+        )
+    assert negotiated_combo1[0]["tls_version"] == "TLSv1.3"
+
+    # Cipher-only v1.2 array + explicit v1.3 classical curve negotiates both TLS 1.3 and 1.2.
+    v12_cipher_v13_curve = {
+        "v1.2": ["ECDHE-ECDSA-AES128-GCM-SHA256"],
+        "v1.3": ["P-256"],
+    }
+    with _local_tls_api_server(
+        min_version=ssl.TLSVersion.TLSv1_2,
+        max_version=ssl.TLSVersion.TLSv1_2,
+    ) as (base_url_combo2, negotiated_combo2):
+        _exercise_client_scrape(
+            is_async=is_async,
+            base_url=base_url_combo2,
+            tls_policy=v12_cipher_v13_curve,
+        )
+    assert negotiated_combo2 == [
+        {
+            "tls_version": "TLSv1.2",
+            "cipher_suite": "ECDHE-ECDSA-AES128-GCM-SHA256",
+        }
+    ]
 
 
 def test_certificate_and_group_helpers_separate_mldsa_from_mtc():
