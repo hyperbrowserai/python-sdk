@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cryptography
 import pytest
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.backends.openssl.backend import backend
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -50,6 +51,7 @@ from hyperbrowser import (
 )
 from hyperbrowser.tls import (
     TLS_LOGGER_NAME,
+    _oid_display_name,
     _oid_indicates_mtc,
     apply_tls_policy,
     extract_tls_handshake_event,
@@ -1013,16 +1015,22 @@ def test_certificate_and_group_helpers_separate_mldsa_from_mtc():
     # Verify id-alg-unsigned (RFC 9688 signatureless X.509 / MTC) and MTC arcs
     # indicate MTC, whereas ML-DSA-44/65/87 OIDs alone do not.
     assert _oid_indicates_mtc("1.3.6.1.5.5.7.6.36") is True
+    assert (
+        _oid_display_name(x509.ObjectIdentifier("1.3.6.1.5.5.7.6.36"))
+        == "id-alg-unsigned"
+    )
     assert _oid_indicates_mtc("1.3.6.1.5.5.7.1.36") is True
     assert _oid_indicates_mtc("1.3.6.1.4.1.44363.47.1") is True
-    for mldsa_oid in (
-        "2.16.840.1.101.3.4.3.17",
-        "2.16.840.1.101.3.4.3.18",
-        "2.16.840.1.101.3.4.3.19",
+    for mldsa_oid, mldsa_name in (
+        ("2.16.840.1.101.3.4.3.17", "ML-DSA-44"),
+        ("2.16.840.1.101.3.4.3.18", "ML-DSA-65"),
+        ("2.16.840.1.101.3.4.3.19", "ML-DSA-87"),
     ):
         assert _oid_indicates_mtc(mldsa_oid) is False
+        assert _oid_display_name(x509.ObjectIdentifier(mldsa_oid)) == mldsa_name
 
-    # Verify PKIX MTC proof extension OID sets mtc_indicated=True.
+    # Verify PKIX MTC proof extension OID sets mtc_indicated=True, and
+    # id-alg-unsigned signature OID sets mtc_indicated=True on all runtimes.
     cert_path, key_path, pkix_mtc_der = _generate_self_signed_cert(
         extra_extensions=(("1.3.6.1.5.5.7.1.36", b"\x04\x02\x01\x02"),)
     )
@@ -1031,14 +1039,31 @@ def test_certificate_and_group_helpers_separate_mldsa_from_mtc():
     _, _, pkix_mtc_flag = inspect_peer_certificate_der(pkix_mtc_der)
     assert pkix_mtc_flag is True
 
+    ec_cert_path, ec_key_path, ec_der = _generate_self_signed_cert()
+    os.unlink(ec_cert_path)
+    os.unlink(ec_key_path)
+    unsigned_der = ec_der.replace(
+        bytes.fromhex(
+            "06082a8648ce3d040302"
+        ),  # ecdsa-with-SHA256 (1.2.840.10045.4.3.2)
+        bytes.fromhex("06082b06010505070624"),  # id-alg-unsigned (1.3.6.1.5.5.7.6.36)
+    )
+    assert inspect_peer_certificate_der(unsigned_der) == (
+        "id-alg-unsigned",
+        "id-ecPublicKey",
+        True,
+    )
+
     # Verify standard X.509 ML-DSA-65 certificate reports ML-DSA-65 in
-    # cert_sig_alg/cert_key_alg while keeping mtc_indicated=False.
+    # cert_sig_alg/cert_key_alg while keeping mtc_indicated=False on backends
+    # with ML-DSA keygen support (cryptography 47 on Python 3.8 raises
+    # UnsupportedAlgorithm).
     try:
         from cryptography.hazmat.primitives.asymmetric import mldsa
-    except ImportError:
-        return
 
-    mldsa_key = mldsa.MLDSA65PrivateKey.generate()
+        mldsa_key = mldsa.MLDSA65PrivateKey.generate()
+    except (ImportError, UnsupportedAlgorithm):
+        return
     subject = issuer = x509.Name(
         [x509.NameAttribute(NameOID.COMMON_NAME, "pqc.hyperbrowser.ai")]
     )
