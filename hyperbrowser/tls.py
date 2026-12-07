@@ -1,3 +1,4 @@
+import asyncio
 import inspect
 import json
 import logging
@@ -126,13 +127,11 @@ _OID_FRIENDLY_NAMES: Dict[str, str] = {
     "2.16.840.1.101.3.4.4.3": "ML-KEM-1024",
 }
 
-_MTC_AND_PQC_CERT_OIDS = frozenset(
+_MTC_CERT_OIDS = frozenset(
     {
-        "1.3.6.1.5.5.7.6.36",  # id-alg-unsigned (signatureless X.509 / MTC)
+        "1.3.6.1.5.5.7.6.36",  # id-alg-unsigned (RFC 9688 signatureless X.509 / MTC)
         "1.3.6.1.5.5.7.1.36",  # PKIX MTC proof extension
-        "2.16.840.1.101.3.4.3.17",  # ML-DSA-44
-        "2.16.840.1.101.3.4.3.18",  # ML-DSA-65
-        "2.16.840.1.101.3.4.3.19",  # ML-DSA-87
+        "1.3.6.1.4.1.44363.47",  # Cloudflare Merkle Tree Certificates root OID
     }
 )
 
@@ -175,6 +174,8 @@ class NormalizedTLSPolicy:
         tls13_wildcard: bool,
         tls12_ciphers: Tuple[str, ...],
         tls13_ciphers: Tuple[str, ...],
+        v12_effective_groups: Tuple[str, ...],
+        v13_effective_groups: Tuple[str, ...],
         explicit_groups: Optional[Tuple[str, ...]],
     ) -> None:
         self.enable_tls12 = enable_tls12
@@ -183,6 +184,8 @@ class NormalizedTLSPolicy:
         self.tls13_wildcard = tls13_wildcard
         self.tls12_ciphers = tls12_ciphers
         self.tls13_ciphers = tls13_ciphers
+        self.v12_effective_groups = v12_effective_groups
+        self.v13_effective_groups = v13_effective_groups
         self.explicit_groups = explicit_groups
 
 
@@ -366,13 +369,39 @@ def parse_tls_policy(
         else TLS13_CIPHER_SUITES
     )
 
+    v12_uses_default_groups = wildcard_12 or not groups_12
+    v13_uses_default_groups = wildcard_13 or not groups_13
+
+    v12_effective_groups: Tuple[str, ...] = (
+        (DEFAULT_CLASSICAL_GROUPS if v12_uses_default_groups else tuple(groups_12))
+        if enable_12
+        else ()
+    )
+    v13_effective_groups: Tuple[str, ...] = (
+        (DEFAULT_TLS13_GROUPS_PQC if v13_uses_default_groups else tuple(groups_13))
+        if enable_13
+        else ()
+    )
+
     explicit_groups: Optional[Tuple[str, ...]] = None
-    if groups_13 or groups_12:
-        merged: List[str] = []
-        for grp in groups_13 + groups_12:
-            if grp not in merged:
-                merged.append(grp)
-        explicit_groups = tuple(merged)
+    if enable_12 and enable_13:
+        v13_classical_groups = tuple(
+            grp for grp in v13_effective_groups if not _KNOWN_GROUPS[grp.lower()][3]
+        )
+        if v13_classical_groups != v12_effective_groups:
+            raise ValueError(
+                "Incompatible TLS 1.2 and TLS 1.3 group policies on shared SSLContext: "
+                f"v1.2 requires classical curves {list(v12_effective_groups)!r}, "
+                f"while v1.3 specifies classical curves {list(v13_classical_groups)!r}"
+            )
+        if not v13_uses_default_groups:
+            explicit_groups = v13_effective_groups
+    elif enable_13:
+        if not v13_uses_default_groups:
+            explicit_groups = v13_effective_groups
+    else:
+        if not v12_uses_default_groups:
+            explicit_groups = v12_effective_groups
 
     return NormalizedTLSPolicy(
         enable_tls12=enable_12,
@@ -381,6 +410,8 @@ def parse_tls_policy(
         tls13_wildcard=wildcard_13,
         tls12_ciphers=tls12_ciphers,
         tls13_ciphers=tls13_ciphers,
+        v12_effective_groups=v12_effective_groups,
+        v13_effective_groups=v13_effective_groups,
         explicit_groups=explicit_groups,
     )
 
@@ -526,7 +557,7 @@ def _oid_display_name(oid: x509.ObjectIdentifier) -> str:
 
 
 def _oid_indicates_mtc(dotted: str) -> bool:
-    if dotted in _MTC_AND_PQC_CERT_OIDS:
+    if dotted in _MTC_CERT_OIDS:
         return True
     return any(dotted.startswith(prefix) for prefix in _MTC_OID_PREFIXES)
 
@@ -766,17 +797,37 @@ def build_httpx_tls_event_hooks(
     if is_async:
 
         async def _on_response_async(response: httpx.Response) -> None:
-            payload = _collect(response)
+            try:
+                payload = _collect(response)
+            except Exception:
+                return
             if payload is not None and on_tls_handshake is not None:
-                maybe_coro = on_tls_handshake(dict(payload))  # type: ignore[arg-type]
-                if inspect.isawaitable(maybe_coro):
-                    await maybe_coro
+                try:
+                    maybe_coro = on_tls_handshake(dict(payload))  # type: ignore[arg-type]
+                    if inspect.isawaitable(maybe_coro):
+                        await maybe_coro
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    TLS_LOGGER.debug(
+                        "on_tls_handshake callback raised an exception",
+                        exc_info=True,
+                    )
 
         return {"response": [_on_response_async]}
 
     def _on_response_sync(response: httpx.Response) -> None:
-        payload = _collect(response)
+        try:
+            payload = _collect(response)
+        except Exception:
+            return
         if payload is not None and on_tls_handshake is not None:
-            on_tls_handshake(dict(payload))  # type: ignore[arg-type]
+            try:
+                on_tls_handshake(dict(payload))  # type: ignore[arg-type]
+            except Exception:
+                TLS_LOGGER.debug(
+                    "on_tls_handshake callback raised an exception",
+                    exc_info=True,
+                )
 
     return {"response": [_on_response_sync]}

@@ -50,6 +50,7 @@ from hyperbrowser import (
 )
 from hyperbrowser.tls import (
     TLS_LOGGER_NAME,
+    _oid_indicates_mtc,
     apply_tls_policy,
     extract_tls_handshake_event,
     inspect_peer_certificate_der,
@@ -291,6 +292,11 @@ def test_tls_policy_version_aliases_and_env_precedence(monkeypatch):
         {"v1.2": ["X25519MLKEM768"]},
         {"v1.2": ["TLS_AES_128_GCM_SHA256"]},
         {"v1.3": ["ECDHE-RSA-AES128-GCM-SHA256"]},
+        {"v1.2": "*", "v1.3": ["X25519MLKEM768"]},
+        {"v1.2": ["X25519"], "v1.3": ["P-256"]},
+        {"v1.2": "*", "v1.3": ["P-256"]},
+        {"v1.2": ["P-256"], "v1.3": "*"},
+        {"v1.2": ["P-256", "X25519"], "v1.3": ["X25519", "P-256"]},
     ],
 )
 def test_invalid_tls_policy_rejected_across_sync_and_async_clients(invalid_policy):
@@ -361,6 +367,32 @@ def test_wildcard_pqc_group_preference_and_openssl30_fallback():
     strict_ctx = FakeSSLContext(support_pqc=False)
     with pytest.raises(ValueError, match="X25519MLKEM768"):
         apply_tls_policy(strict_ctx, {"v1.3": ["X25519MLKEM768"]})  # type: ignore[arg-type]
+
+    # Cross-version compatible group policies:
+    # 1) Cipher-only v1.2 + wildcard v1.3 keeps v1.2 classical curves intact.
+    cipher_only_12_ctx = FakeSSLContext(support_pqc=True)
+    apply_tls_policy(
+        cipher_only_12_ctx,
+        {"v1.2": ["ECDHE-ECDSA-AES128-GCM-SHA256"], "v1.3": "*"},
+    )  # type: ignore[arg-type]
+    assert cipher_only_12_ctx.ciphers == "ECDHE-ECDSA-AES128-GCM-SHA256"
+    assert cipher_only_12_ctx.active_groups == "X25519MLKEM768:X25519:P-256:P-384"
+
+    # 2) Matching classical curve across v1.2 and v1.3 with PQC hybrid in v1.3.
+    aligned_pqc_ctx = FakeSSLContext(support_pqc=True)
+    apply_tls_policy(
+        aligned_pqc_ctx,
+        {"v1.2": ["P-256"], "v1.3": ["X25519MLKEM768", "P-256"]},
+    )  # type: ignore[arg-type]
+    assert aligned_pqc_ctx.active_groups == "X25519MLKEM768:P-256"
+
+    # Fails closed when explicit PQC group cannot be honored by the runtime.
+    aligned_pqc_legacy = FakeSSLContext(support_pqc=False)
+    with pytest.raises(ValueError, match="X25519MLKEM768"):
+        apply_tls_policy(
+            aligned_pqc_legacy,
+            {"v1.2": ["P-256"], "v1.3": ["X25519MLKEM768", "P-256"]},
+        )  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("request_fn", (_sync_request, _async_request))
@@ -782,7 +814,73 @@ def test_tls_handshake_telemetry_detects_merkle_tree_certificate_extensions(
     assert json.loads(tls_records[0].getMessage())["mtc_indicated"] is True
 
 
-def test_certificate_and_group_helpers_detect_mldsa_and_pqc_key_exchange():
+@pytest.mark.parametrize("is_async", (False, True))
+def test_on_tls_handshake_callback_exceptions_never_break_requests(is_async: bool):
+    calls: List[str] = []
+
+    def bad_sync_callback(event: Dict[str, Any]) -> None:
+        calls.append(event["event"])
+        raise RuntimeError("sync telemetry failure")
+
+    async def bad_async_callback(event: Dict[str, Any]) -> None:
+        calls.append(event["event"])
+        raise RuntimeError("async telemetry failure")
+
+    with _local_tls_api_server() as (base_url, _):
+        _exercise_client_scrape(
+            is_async=is_async,
+            base_url=base_url,
+            on_tls_handshake=bad_async_callback if is_async else bad_sync_callback,
+        )
+        if is_async:
+            # Also verify an async client survives a synchronously-throwing callback.
+            _exercise_client_scrape(
+                is_async=True,
+                base_url=base_url,
+                on_tls_handshake=bad_sync_callback,
+            )
+
+    assert calls == (
+        ["tls_handshake", "tls_handshake"] if is_async else ["tls_handshake"]
+    )
+
+
+@pytest.mark.parametrize("is_async", (False, True))
+def test_cross_version_compatible_group_and_cipher_policies_handshake(is_async: bool):
+    # Cipher-only v1.2 + "*" v1.3 negotiates TLS 1.3 and falls back to TLS 1.2 ECDHE.
+    policy = {"v1.2": ["ECDHE-ECDSA-AES128-GCM-SHA256"], "v1.3": "*"}
+    with _local_tls_api_server() as (base_url_13, negotiated_13):
+        _exercise_client_scrape(
+            is_async=is_async, base_url=base_url_13, tls_policy=policy
+        )
+    assert negotiated_13[0]["tls_version"] == "TLSv1.3"
+
+    with _local_tls_api_server(
+        min_version=ssl.TLSVersion.TLSv1_2,
+        max_version=ssl.TLSVersion.TLSv1_2,
+    ) as (base_url_12, negotiated_12):
+        _exercise_client_scrape(
+            is_async=is_async, base_url=base_url_12, tls_policy=policy
+        )
+    assert negotiated_12 == [
+        {
+            "tls_version": "TLSv1.2",
+            "cipher_suite": "ECDHE-ECDSA-AES128-GCM-SHA256",
+        }
+    ]
+
+    # Matching explicit classical curve across both v1.2 and v1.3.
+    aligned_curve_policy = {"v1.2": ["P-256"], "v1.3": ["P-256"]}
+    with _local_tls_api_server() as (base_url_aligned, negotiated_aligned):
+        _exercise_client_scrape(
+            is_async=is_async,
+            base_url=base_url_aligned,
+            tls_policy=aligned_curve_policy,
+        )
+    assert negotiated_aligned[0]["tls_version"] == "TLSv1.3"
+
+
+def test_certificate_and_group_helpers_separate_mldsa_from_mtc():
     # Verify PQC and classical group extraction when SSLObject.group() is exposed.
     class FakePQCObject:
         def version(self) -> str:
@@ -804,7 +902,41 @@ def test_certificate_and_group_helpers_detect_mldsa_and_pqc_key_exchange():
     assert pqc_event["is_pqc"] is True
     assert pqc_event["mtc_indicated"] is False
 
-    # Verify ML-DSA-65 certificate detection when cryptography supports ML-DSA.
+    # Verify ClientConfig passthrough.
+    cfg = ClientConfig(
+        api_key="test-key",
+        tls_policy={"v1.3": "*"},
+        log_tls=False,
+    )
+    client = Hyperbrowser(config=cfg)
+    try:
+        assert client.transport.ssl_context.minimum_version == ssl.TLSVersion.TLSv1_3
+    finally:
+        client.close()
+
+    # Verify id-alg-unsigned (RFC 9688 signatureless X.509 / MTC) and MTC arcs
+    # indicate MTC, whereas ML-DSA-44/65/87 OIDs alone do not.
+    assert _oid_indicates_mtc("1.3.6.1.5.5.7.6.36") is True
+    assert _oid_indicates_mtc("1.3.6.1.5.5.7.1.36") is True
+    assert _oid_indicates_mtc("1.3.6.1.4.1.44363.47.1") is True
+    for mldsa_oid in (
+        "2.16.840.1.101.3.4.3.17",
+        "2.16.840.1.101.3.4.3.18",
+        "2.16.840.1.101.3.4.3.19",
+    ):
+        assert _oid_indicates_mtc(mldsa_oid) is False
+
+    # Verify PKIX MTC proof extension OID sets mtc_indicated=True.
+    cert_path, key_path, pkix_mtc_der = _generate_self_signed_cert(
+        extra_extensions=(("1.3.6.1.5.5.7.1.36", b"\x04\x02\x01\x02"),)
+    )
+    os.unlink(cert_path)
+    os.unlink(key_path)
+    _, _, pkix_mtc_flag = inspect_peer_certificate_der(pkix_mtc_der)
+    assert pkix_mtc_flag is True
+
+    # Verify standard X.509 ML-DSA-65 certificate reports ML-DSA-65 in
+    # cert_sig_alg/cert_key_alg while keeping mtc_indicated=False.
     try:
         from cryptography.hazmat.primitives.asymmetric import mldsa
     except ImportError:
@@ -812,7 +944,7 @@ def test_certificate_and_group_helpers_detect_mldsa_and_pqc_key_exchange():
 
     mldsa_key = mldsa.MLDSA65PrivateKey.generate()
     subject = issuer = x509.Name(
-        [x509.NameAttribute(NameOID.COMMON_NAME, "mtc.hyperbrowser.ai")]
+        [x509.NameAttribute(NameOID.COMMON_NAME, "pqc.hyperbrowser.ai")]
     )
     now = datetime.datetime.now(datetime.timezone.utc)
     mldsa_cert = (
@@ -830,19 +962,31 @@ def test_certificate_and_group_helpers_detect_mldsa_and_pqc_key_exchange():
     )
     assert sig_alg == "ML-DSA-65"
     assert key_alg == "ML-DSA-65"
-    assert mtc_flag is True
+    assert mtc_flag is False
 
-    # Also verify ClientConfig passthrough.
-    cfg = ClientConfig(
-        api_key="test-key",
-        tls_policy={"v1.3": "*"},
-        log_tls=False,
+    # Adding an MTC extension to an ML-DSA cert flips mtc_indicated=True.
+    mldsa_mtc_cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(mldsa_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(hours=1))
+        .add_extension(
+            x509.UnrecognizedExtension(
+                x509.ObjectIdentifier("1.3.6.1.4.1.44363.47.1"), b"\x04\x00"
+            ),
+            critical=False,
+        )
+        .sign(mldsa_key, None)
     )
-    client = Hyperbrowser(config=cfg)
-    try:
-        assert client.transport.ssl_context.minimum_version == ssl.TLSVersion.TLSv1_3
-    finally:
-        client.close()
+    sig_alg_mtc, key_alg_mtc, mtc_flag_with_ext = inspect_peer_certificate_der(
+        mldsa_mtc_cert.public_bytes(serialization.Encoding.DER)
+    )
+    assert sig_alg_mtc == "ML-DSA-65"
+    assert key_alg_mtc == "ML-DSA-65"
+    assert mtc_flag_with_ext is True
 
 
 # ---------------------------------------------------------------------------
