@@ -452,6 +452,59 @@ def test_wildcard_pqc_group_preference_and_openssl30_fallback():
         )
 
 
+def test_single_curve_ecdh_context_without_set_groups_never_drops_explicit_curves():
+    """Simulate Python < 3.13/3.14 SSLContext lacking set_groups()."""
+
+    class SingleCurveOnlySSLContext:
+        def __init__(self) -> None:
+            self.minimum_version = None
+            self.maximum_version = None
+            self.ciphers: Optional[str] = None
+            self.ecdh_calls: List[str] = []
+            self.active_curve: Optional[str] = None
+
+        def set_ciphers(self, cipher_list: str) -> None:
+            self.ciphers = cipher_list
+
+        def set_ecdh_curve(self, curve_name: str) -> None:
+            self.ecdh_calls.append(curve_name)
+            # CPython's set_ecdh_curve accepts only single OpenSSL curve NIDs,
+            # rejecting colon-separated lists and ML-KEM hybrid groups.
+            if curve_name not in {"X25519", "prime256v1", "secp384r1", "secp521r1"}:
+                raise ValueError(f"unknown elliptic curve name {curve_name!r}")
+            self.active_curve = curve_name
+
+    # 1) '*' + cipher-only v1.3 has zero explicit curve tokens -> uses default
+    #    OpenSSL curve list without dropping curves to a single NID.
+    default_combo_ctx = SingleCurveOnlySSLContext()
+    apply_tls_policy(
+        default_combo_ctx,
+        {"v1.2": "*", "v1.3": ["TLS_AES_256_GCM_SHA384"]},
+    )  # type: ignore[arg-type]
+    assert default_combo_ctx.active_curve is None
+
+    # 2) Single explicit curve + cipher-only v1.3 strips the implicitly
+    #    prepended X25519MLKEM768 and cleanly enforces 'prime256v1'.
+    single_explicit_ctx = SingleCurveOnlySSLContext()
+    apply_tls_policy(
+        single_explicit_ctx,
+        {"v1.2": ["P-256"], "v1.3": ["TLS_AES_256_GCM_SHA384"]},
+    )  # type: ignore[arg-type]
+    assert single_explicit_ctx.active_curve == "prime256v1"
+
+    # 3) Multi-curve explicit pin fails closed with ValueError instead of
+    #    silently truncating ['P-256', 'P-384'] to 'P-256'.
+    for multi_curve_policy in (
+        {"v1.2": ["P-256", "P-384"], "v1.3": ["TLS_AES_256_GCM_SHA384"]},
+        {"v1.2": ["P-256", "P-384"]},
+        {"v1.3": ["X25519", "P-256"]},
+    ):
+        multi_ctx = SingleCurveOnlySSLContext()
+        with pytest.raises(ValueError, match=r"lacks SSLContext\.set_groups\(\)"):
+            apply_tls_policy(multi_ctx, multi_curve_policy)  # type: ignore[arg-type]
+        assert multi_ctx.active_curve is None
+
+
 @pytest.mark.parametrize("request_fn", (_sync_request, _async_request))
 def test_explicit_classical_curve_policy_restricts_client_hello_groups(request_fn):
     groups, _ = _client_hello_groups(

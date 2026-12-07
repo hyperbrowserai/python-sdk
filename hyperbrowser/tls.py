@@ -450,7 +450,8 @@ def parse_tls_policy(
                 )
             if wildcard_13:
                 preferred_groups = DEFAULT_TLS13_GROUPS_PQC
-                fallback_groups = DEFAULT_CLASSICAL_GROUPS
+                fallback_groups = v12_effective_groups
+                strict_groups = not wildcard_12
             else:
                 preferred_groups = v13_effective_groups
                 strict_groups = True
@@ -521,6 +522,14 @@ def _try_set_group_list(ctx: ssl.SSLContext, groups: Sequence[str]) -> bool:
     return False
 
 
+def _apply_default_groups(ctx: ssl.SSLContext, policy: NormalizedTLSPolicy) -> None:
+    """Apply non-pinned default group preferences when neither version listed curves."""
+    if _try_set_group_list(ctx, policy.preferred_groups):
+        return
+    if policy.fallback_groups is not None:
+        _try_set_group_list(ctx, policy.fallback_groups)
+
+
 def _apply_explicit_groups(ctx: ssl.SSLContext, groups: Sequence[str]) -> None:
     if _try_set_group_list(ctx, groups):
         return
@@ -532,26 +541,23 @@ def _apply_explicit_groups(ctx: ssl.SSLContext, groups: Sequence[str]) -> None:
             f"requested TLS group(s): {', '.join(groups)}"
         )
 
-    # Python < 3.14 exposes only single-curve SSLContext.set_ecdh_curve().
-    # Verify every explicitly requested group is supported before configuring.
-    ecdh_names = [_KNOWN_GROUPS[g.lower()][2] for g in groups]
-    for canonical, ecdh_name in zip(groups, ecdh_names):
-        probe = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    if len(groups) == 1:
+        canonical = groups[0]
+        ecdh_name = _KNOWN_GROUPS[canonical.lower()][2]
         try:
-            probe.set_ecdh_curve(ecdh_name)
+            ctx.set_ecdh_curve(ecdh_name)
+            return
         except (ValueError, ssl.SSLError) as exc:
             raise ValueError(
                 f"Interpreter SSL module ({ssl.OPENSSL_VERSION}) cannot support "
                 f"requested TLS group {canonical!r}"
             ) from exc
 
-    try:
-        ctx.set_ecdh_curve(ecdh_names[0])
-    except (ValueError, ssl.SSLError) as exc:
-        raise ValueError(
-            f"Interpreter SSL module ({ssl.OPENSSL_VERSION}) cannot support "
-            f"requested TLS group(s): {', '.join(groups)}"
-        ) from exc
+    raise ValueError(
+        f"Interpreter SSL module ({ssl.OPENSSL_VERSION}) lacks SSLContext.set_groups() "
+        "and SSLContext.set_ecdh_curve() only supports pinning a single curve; "
+        f"cannot enforce multi-curve policy: {', '.join(groups)}"
+    )
 
 
 def apply_tls_policy(
@@ -585,16 +591,12 @@ def apply_tls_policy(
                 ) from exc
 
     if not policy.strict_groups:
-        # Prefer hybrid PQC X25519MLKEM768 first when TLS 1.3 is enabled,
-        # gracefully falling back to classical ECDHE curves on OpenSSL 3.0 /
-        # LibreSSL or Python < 3.14 where SSLContext retains OpenSSL's defaults.
-        if not _try_set_group_list(ctx, policy.preferred_groups):
-            if policy.fallback_groups is not None:
-                _try_set_group_list(ctx, policy.fallback_groups)
+        _apply_default_groups(ctx, policy)
     elif policy.fallback_groups is not None:
-        # Explicit classical curves on v1.2 combined with cipher-only v1.3:
-        # prefer X25519MLKEM768 ahead of v1.2's curves when supported, falling
-        # back to strictly enforcing v1.2's explicit classical curves.
+        # X25519MLKEM768 was only implicitly prepended ahead of explicit
+        # classical curves: use the hybrid+classical list if supported, else
+        # strip the implicit X25519MLKEM768 and strictly enforce the caller's
+        # explicit classical curve list.
         if not _try_set_group_list(ctx, policy.preferred_groups):
             _apply_explicit_groups(ctx, policy.fallback_groups)
     else:

@@ -1067,7 +1067,7 @@ def valid_tls_policy_and_telemetry_options() -> None:
     sync_json = Hyperbrowser(
         config=ClientConfig(
             api_key="test-key",
-            tls_policy='{"v1.3": ["X25519", "P-256"]}',
+            tls_policy='{"v1.3": ["X25519"]}',
             log_tls=True,
             on_tls_handshake=on_handshake,
         )
