@@ -204,7 +204,7 @@ def test_gemini_computer_use_omits_reasoning_effort_when_unset():
     ) == {"task": "Complete the task", "llm": "gemini-4-argon"}
 
 
-@pytest.mark.parametrize("llm", ["muse-spark-1.3", "muse-wonder-1.0"])
+@pytest.mark.parametrize("llm", ["muse-spark-1.3", "muse-wonder-1.0", "muse-ember-1.1"])
 def test_meta_computer_use_serializes_for_mapping_and_legacy_model(llm):
     mapping = {
         "task": "Complete the task",

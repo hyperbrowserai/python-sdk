@@ -179,6 +179,7 @@ MetaComputerUseLlm = Literal[
     "muse-spark-1.2",
     "muse-spark-1.3",
     "muse-wonder-1.0",
+    "muse-ember-1.1",
 ]
 MetaReasoningEffort = Literal[
     "minimal",

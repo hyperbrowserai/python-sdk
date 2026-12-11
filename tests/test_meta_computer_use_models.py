@@ -3,7 +3,7 @@ import pytest
 from hyperbrowser.models.agents.meta_computer_use import MetaComputerUseTaskResponse
 
 
-@pytest.mark.parametrize("llm", ["muse-spark-1.3", "muse-wonder-1.0"])
+@pytest.mark.parametrize("llm", ["muse-spark-1.3", "muse-wonder-1.0", "muse-ember-1.1"])
 def test_meta_computer_use_task_response_parses_responses_style_step_payload(
     llm,
 ) -> None:
