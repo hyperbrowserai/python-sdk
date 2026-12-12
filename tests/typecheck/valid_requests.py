@@ -430,7 +430,7 @@ async def valid_async_requests(client: AsyncHyperbrowser) -> None:
     await client.agents.meta_computer_use.start(
         {
             "task": "Complete the task",
-            "llm": "muse-wonder-1.0",
+            "llm": "muse-ember-1.1",
             "reasoning_effort": "max",
         }
     )
