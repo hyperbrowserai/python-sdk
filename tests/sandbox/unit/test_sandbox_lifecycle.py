@@ -174,6 +174,12 @@ def test_sync_sandbox_lifecycle_dict_and_model():
     ]
     assert calls[0][2]["idleTimeoutMinutes"] == 15
     assert calls[0][2]["onTimeout"] == "pause"
+    assert calls[1][2] == {"durationMinutes": 30}
+    assert calls[2][2] == {"timeoutMinutes": 120}
+    assert calls[3][2] == {"idleTimeoutMinutes": 30}
+    assert calls[4][2] == {}
+    assert calls[5][2] == {}
+    assert calls[6][2] == {"timeoutMinutes": 120, "idleTimeoutMinutes": 30}
 
 
 def test_async_sandbox_lifecycle():
@@ -233,5 +239,9 @@ def test_async_sandbox_lifecycle():
             ("POST", "/sandbox/sbx_123/pause"),
             ("POST", "/sandbox/sbx_123/resume"),
         ]
+        assert calls[1][2] == {"durationMinutes": 30}
+        assert calls[2][2] == {}
+        assert calls[3][2] == {}
+        assert calls[4][2] == {"timeoutMinutes": 90}
 
     asyncio.run(_run())

@@ -414,26 +414,25 @@ class SandboxHandle:
         self._clear_runtime_session("closed")
         return response
 
+    def _apply_timeout_result(self, result: SandboxTimeoutUpdateResult) -> None:
+        updates: Dict[str, Optional[int]] = {}
+        if "timeout_minutes" in result.model_fields_set:
+            updates["timeout_minutes"] = result.timeout_minutes
+        if "expires_at" in result.model_fields_set:
+            updates["expires_at"] = result.expires_at
+        if "idle_timeout_minutes" in result.model_fields_set:
+            updates["idle_timeout_minutes"] = result.idle_timeout_minutes
+        if updates:
+            self._detail = self._detail.model_copy(update=updates)
+
     async def extend_timeout(self, duration_minutes: int) -> SandboxTimeoutUpdateResult:
         result = await self._service.extend_timeout(self.id, duration_minutes)
-        self._detail = self._detail.model_copy(
-            update={
-                "timeout_minutes": result.timeout_minutes,
-                "expires_at": result.expires_at,
-                "idle_timeout_minutes": result.idle_timeout_minutes,
-            }
-        )
+        self._apply_timeout_result(result)
         return result
 
     async def set_timeout(self, timeout_minutes: int) -> SandboxTimeoutUpdateResult:
         result = await self._service.set_timeout(self.id, timeout_minutes)
-        self._detail = self._detail.model_copy(
-            update={
-                "timeout_minutes": result.timeout_minutes,
-                "expires_at": result.expires_at,
-                "idle_timeout_minutes": result.idle_timeout_minutes,
-            }
-        )
+        self._apply_timeout_result(result)
         return result
 
     async def set_idle_timeout(
@@ -442,23 +441,18 @@ class SandboxHandle:
         result = await self._service.update_timeout(
             self.id, {"idle_timeout_minutes": idle_timeout_minutes}
         )
-        self._detail = self._detail.model_copy(
-            update={
-                "timeout_minutes": result.timeout_minutes,
-                "expires_at": result.expires_at,
-                "idle_timeout_minutes": result.idle_timeout_minutes,
-            }
-        )
+        self._apply_timeout_result(result)
         return result
 
     async def refresh_activity(self) -> SandboxKeepaliveResult:
         result = await self._service.refresh_activity(self.id)
-        self._detail = self._detail.model_copy(
-            update={
-                "expires_at": result.expires_at,
-                "idle_timeout_minutes": result.idle_timeout_minutes,
-            }
-        )
+        updates: Dict[str, Optional[int]] = {}
+        if "expires_at" in result.model_fields_set:
+            updates["expires_at"] = result.expires_at
+        if "idle_timeout_minutes" in result.model_fields_set:
+            updates["idle_timeout_minutes"] = result.idle_timeout_minutes
+        if updates:
+            self._detail = self._detail.model_copy(update=updates)
         return result
 
     async def pause(self) -> SandboxPauseResult:

@@ -165,17 +165,21 @@ class SandboxTimeoutUpdateParams(SandboxBaseModel):
 class SandboxTimeoutUpdateResult(SandboxBaseModel):
     success: bool
     id: str
-    timeout_minutes: int = Field(alias="timeoutMinutes")
+    timeout_minutes: Optional[int] = Field(default=None, alias="timeoutMinutes")
     expires_at: Optional[int] = Field(default=None, alias="expiresAt")
-    idle_timeout_minutes: int = Field(default=0, alias="idleTimeoutMinutes")
-    last_activity_at: int = Field(default=0, alias="lastActivityAt")
+    idle_timeout_minutes: Optional[int] = Field(
+        default=None, alias="idleTimeoutMinutes"
+    )
+    last_activity_at: Optional[int] = Field(default=None, alias="lastActivityAt")
 
 
 class SandboxKeepaliveResult(SandboxBaseModel):
     success: bool
     id: str
-    last_activity_at: int = Field(alias="lastActivityAt")
-    idle_timeout_minutes: int = Field(default=0, alias="idleTimeoutMinutes")
+    last_activity_at: Optional[int] = Field(default=None, alias="lastActivityAt")
+    idle_timeout_minutes: Optional[int] = Field(
+        default=None, alias="idleTimeoutMinutes"
+    )
     idle_expires_at: Optional[int] = Field(default=None, alias="idleExpiresAt")
     expires_at: Optional[int] = Field(default=None, alias="expiresAt")
 
