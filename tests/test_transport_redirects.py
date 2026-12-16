@@ -8,9 +8,12 @@ themselves in the query string), while same-origin redirects keep it.
 import asyncio
 import http.server
 import json
+import re
 import threading
+import time
 from typing import Callable, List, Tuple
 
+import httpx
 import pytest
 
 from hyperbrowser.exceptions import HyperbrowserError
@@ -95,6 +98,140 @@ def make_server():
 
 def not_found(method: str, path: str) -> HandlerResult:
     return ("json", 404, {"message": "not found"})
+
+
+def make_hop_handler():
+    """/start-short ends after exactly MAX_REDIRECTS hops; /start-long needs
+    one more."""
+
+    def handle(method: str, path: str) -> HandlerResult:
+        if path == "/start-short":
+            return ("redirect", 302, "/h1")
+        if path == "/start-long":
+            return ("redirect", 302, "/g1")
+        short = re.match(r"^/h(\d)$", path)
+        if short:
+            hop = int(short.group(1))
+            if hop < MAX_REDIRECTS:
+                return ("redirect", 302, "/h{}".format(hop + 1))
+            return ("json", 200, {"hops": hop})
+        long = re.match(r"^/g(\d)$", path)
+        if long:
+            hop = int(long.group(1))
+            if hop < MAX_REDIRECTS + 1:
+                return ("redirect", 302, "/g{}".format(hop + 1))
+            return ("json", 200, {"hops": hop})
+        return not_found(method, path)
+
+    return handle
+
+
+def test_sync_redirect_chain_of_exactly_five_succeeds_six_is_refused(make_server):
+    origin = make_server(make_hop_handler())
+    transport = SyncTransport(API_KEY)
+    try:
+        response = transport.get(origin.url + "/start-short", None, True)
+        with pytest.raises(HyperbrowserError) as excinfo:
+            transport.get(origin.url + "/start-long", None, True)
+    finally:
+        transport.close()
+
+    # The last followed response is checked, so exactly MAX_REDIRECTS hops
+    # still succeed.
+    assert response.data == {"hops": MAX_REDIRECTS}
+    assert "Too many redirects" in str(excinfo.value)
+    assert excinfo.value.retryable is False
+    # The original request plus MAX_REDIRECTS follows, then the cap.
+    assert len(origin.requests) == 2 * (MAX_REDIRECTS + 1)
+
+
+def test_async_redirect_chain_of_exactly_five_succeeds_six_is_refused(make_server):
+    origin = make_server(make_hop_handler())
+
+    async def run():
+        transport = AsyncTransport(API_KEY)
+        try:
+            return await transport.get(origin.url + "/start-short", None, True)
+        finally:
+            await transport.close()
+
+    response = asyncio.run(run())
+
+    async def refuse():
+        transport = AsyncTransport(API_KEY)
+        try:
+            await transport.get(origin.url + "/start-long", None, True)
+        finally:
+            await transport.close()
+
+    with pytest.raises(HyperbrowserError) as excinfo:
+        asyncio.run(refuse())
+
+    assert response.data == {"hops": MAX_REDIRECTS}
+    assert "Too many redirects" in str(excinfo.value)
+    assert excinfo.value.retryable is False
+    assert len(origin.requests) == 2 * (MAX_REDIRECTS + 1)
+
+
+def test_sync_cross_origin_hops_keep_the_transport_timeout(make_server):
+    def origin_handle(method: str, path: str) -> HandlerResult:
+        if path == "/session/s_1/recording":
+            return ("redirect", 302, target.url + "/presigned/recording.json")
+        return not_found(method, path)
+
+    def target_handle(method: str, path: str) -> HandlerResult:
+        time.sleep(2)
+        return ("json", 200, {})
+
+    target = make_server(target_handle)
+    origin = make_server(origin_handle)
+    transport = SyncTransport(API_KEY)
+    # The timeout is configured on the transport's client, not per request,
+    # so the credential-free redirect client must inherit it; with the httpx
+    # default (5s) this test would take seconds instead of a fraction of one.
+    transport.client.timeout = httpx.Timeout(0.4)
+    try:
+        started = time.monotonic()
+        with pytest.raises(httpx.TimeoutException):
+            transport._get_following_redirects(
+                origin.url + "/session/s_1/recording", None, True, {}
+            )
+        elapsed = time.monotonic() - started
+    finally:
+        transport.close()
+
+    assert elapsed < 1.5
+
+
+def test_async_cross_origin_hops_keep_the_transport_timeout(make_server):
+    def origin_handle(method: str, path: str) -> HandlerResult:
+        if path == "/session/s_1/recording":
+            return ("redirect", 302, target.url + "/presigned/recording.json")
+        return not_found(method, path)
+
+    def target_handle(method: str, path: str) -> HandlerResult:
+        time.sleep(2)
+        return ("json", 200, {})
+
+    target = make_server(target_handle)
+    origin = make_server(origin_handle)
+
+    async def run():
+        transport = AsyncTransport(API_KEY)
+        transport.client.timeout = httpx.Timeout(0.4)
+        try:
+            await transport._get_following_redirects(
+                origin.url + "/session/s_1/recording", None, True, {}
+            )
+        finally:
+            await transport.close()
+
+    started = time.monotonic()
+    with pytest.raises(httpx.TimeoutException):
+        asyncio.run(run())
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 1.5
 
 
 def test_sync_cross_origin_redirect_never_forwards_api_key(make_server):

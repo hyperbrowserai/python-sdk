@@ -159,29 +159,36 @@ class SyncTransport(TransportStrategy):
         # a different origin carries no credentials at all: presigned download
         # URLs authorize themselves in the query string.
         left_origin = False
-        with httpx.Client() as download_client:
-            for _ in range(MAX_REDIRECTS):
+        # The credential-free client keeps this transport's timeout so a
+        # redirect target cannot hang a request that had none of the library
+        # defaults.
+        with httpx.Client(timeout=self.client.timeout) as download_client:
+            redirects = 0
+            while True:
                 if response.status_code not in REDIRECT_STATUSES:
                     return response
                 location = response.headers.get("location")
                 if not location:
                     return response
+                redirects += 1
+                if redirects > MAX_REDIRECTS:
+                    raise HyperbrowserError(
+                        # The query is dropped: presigned redirect targets
+                        # authorize themselves there, and it must not reach
+                        # error text or logs.
+                        "Too many redirects while requesting {}".format(
+                            str(response.url).split("?")[0]
+                        ),
+                        status_code=response.status_code,
+                        response=response,
+                        retryable=False,
+                        service="control",
+                    )
                 next_url = response.url.join(location)
                 if url_origin(next_url) != original_origin:
                     left_origin = True
                 client = download_client if left_origin else self.client
                 response = client.get(next_url, follow_redirects=False, **kwargs)
-            raise HyperbrowserError(
-                # The query is dropped: presigned redirect targets authorize
-                # themselves there, and it must not reach error text or logs.
-                "Too many redirects while requesting {}".format(
-                    str(response.url).split("?")[0]
-                ),
-                status_code=response.status_code,
-                response=response,
-                retryable=False,
-                service="control",
-            )
 
     def put(
         self,
