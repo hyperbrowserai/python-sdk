@@ -5,6 +5,26 @@ from hyperbrowser.exceptions import HyperbrowserError
 
 T = TypeVar("T")
 
+# The transports follow redirects manually so the API key never leaves the
+# origin it belongs to. These are the statuses that count as a redirect and
+# the maximum number of redirects one request follows.
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+MAX_REDIRECTS = 5
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def url_origin(url) -> tuple:
+    """(scheme, host, port) identifying the origin of a request URL.
+
+    The scheme's default port is applied, so http://host and http://host:80
+    are the same origin.
+    """
+    port = url.port
+    if port is None:
+        port = _DEFAULT_PORTS.get(url.scheme)
+    return (url.scheme, url.host, port)
+
 
 class APIResponse(Generic[T]):
     """
