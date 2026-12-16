@@ -161,8 +161,13 @@ class SyncTransport(TransportStrategy):
         left_origin = False
         # The credential-free client keeps this transport's timeout so a
         # redirect target cannot hang a request that had none of the library
-        # defaults.
-        with httpx.Client(timeout=self.client.timeout) as download_client:
+        # defaults. Its explicit no-op auth keeps httpx from attaching
+        # credentials the SDK never chose to send: .netrc entries (httpx
+        # 0.23 applies them when no auth is set) and userinfo embedded in the
+        # redirect URL.
+        with httpx.Client(
+            timeout=self.client.timeout, auth=httpx.Auth()
+        ) as download_client:
             redirects = 0
             while True:
                 if response.status_code not in REDIRECT_STATUSES:

@@ -173,6 +173,69 @@ def test_async_redirect_chain_of_exactly_five_succeeds_six_is_refused(make_serve
     assert len(origin.requests) == 2 * (MAX_REDIRECTS + 1)
 
 
+def test_sync_cross_origin_hop_gets_no_credentials_from_the_redirect_url(make_server):
+    def origin_handle(method: str, path: str) -> HandlerResult:
+        if path == "/session/s_1/recording":
+            # Credentials embedded in the redirect target are not credentials
+            # the SDK chose to send; httpx would turn them into a Basic
+            # Authorization header without the explicit no-op auth.
+            return (
+                "redirect",
+                302,
+                target.url.replace("http://", "http://leakme:secret@")
+                + "/presigned/recording.json",
+            )
+        return not_found(method, path)
+
+    def target_handle(method: str, path: str) -> HandlerResult:
+        return ("json", 200, [{"type": 0, "data": {}}])
+
+    target = make_server(target_handle)
+    origin = make_server(origin_handle)
+    transport = SyncTransport(API_KEY)
+    try:
+        response = transport.get(origin.url + "/session/s_1/recording", None, True)
+    finally:
+        transport.close()
+
+    assert response.data == [{"type": 0, "data": {}}]
+    assert len(target.requests) == 1
+    assert target.requests[0]["api_key"] is None
+    assert target.requests[0]["authorization"] is None
+
+
+def test_async_cross_origin_hop_gets_no_credentials_from_the_redirect_url(make_server):
+    def origin_handle(method: str, path: str) -> HandlerResult:
+        if path == "/session/s_1/recording":
+            return (
+                "redirect",
+                302,
+                target.url.replace("http://", "http://leakme:secret@")
+                + "/presigned/recording.json",
+            )
+        return not_found(method, path)
+
+    def target_handle(method: str, path: str) -> HandlerResult:
+        return ("json", 200, [{"type": 0, "data": {}}])
+
+    target = make_server(target_handle)
+    origin = make_server(origin_handle)
+
+    async def run():
+        transport = AsyncTransport(API_KEY)
+        try:
+            return await transport.get(origin.url + "/session/s_1/recording", None, True)
+        finally:
+            await transport.close()
+
+    response = asyncio.run(run())
+
+    assert response.data == [{"type": 0, "data": {}}]
+    assert len(target.requests) == 1
+    assert target.requests[0]["api_key"] is None
+    assert target.requests[0]["authorization"] is None
+
+
 def test_sync_cross_origin_hops_keep_the_transport_timeout(make_server):
     def origin_handle(method: str, path: str) -> HandlerResult:
         if path == "/session/s_1/recording":

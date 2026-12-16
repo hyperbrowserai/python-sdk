@@ -180,9 +180,12 @@ class AsyncTransport(TransportStrategy):
         left_origin = False
         # The credential-free client keeps this transport's timeout so a
         # redirect target cannot hang a request that had none of the library
-        # defaults.
+        # defaults. Its explicit no-op auth keeps httpx from attaching
+        # credentials the SDK never chose to send: .netrc entries (httpx
+        # 0.23 applies them when no auth is set) and userinfo embedded in the
+        # redirect URL.
         async with httpx.AsyncClient(
-            timeout=self.client.timeout
+            timeout=self.client.timeout, auth=httpx.Auth()
         ) as download_client:
             redirects = 0
             while True:
