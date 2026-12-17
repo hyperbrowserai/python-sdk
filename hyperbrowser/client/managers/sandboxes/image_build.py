@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import (
     Callable,
     Dict,
-    FrozenSet,
     List,
     Literal,
     Optional,
@@ -41,7 +40,6 @@ from ....models.sandbox import (
     SandboxDockerImageLayer,
     SandboxDockerImageManifest,
     SandboxImageBuildInputFormat,
-    SandboxImageBuildStatus,
     SandboxImageBuildUpload,
     SandboxImageInit,
 )
@@ -54,9 +52,6 @@ DOCKER_IMAGE_MANIFEST_INPUT_FORMAT: SandboxImageBuildInputFormat = (
     "docker_image_manifest_v1"
 )
 IMAGE_BUILD_SOURCE_PLATFORM = "linux/amd64"
-TERMINAL_IMAGE_BUILD_STATUSES: FrozenSet[SandboxImageBuildStatus] = frozenset(
-    {"completed", "failed", "canceled"}
-)
 _IMAGE_INIT_ENV_KEY_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _RESERVED_IMAGE_INIT_ENV_KEYS = {
     "SANDBOX_ENABLED",
@@ -816,10 +811,6 @@ def merge_image_init(
 
 def make_temp_docker_tag(prefix: str = "hyperbrowser-sdk-build") -> str:
     return f"{prefix}:{uuid.uuid4().hex}"
-
-
-def is_terminal_image_build_status(status: SandboxImageBuildStatus) -> bool:
-    return status in TERMINAL_IMAGE_BUILD_STATUSES
 
 
 class _UploadStatusError(RuntimeError):
