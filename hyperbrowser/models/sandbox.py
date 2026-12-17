@@ -147,6 +147,40 @@ class SandboxNetworkPolicy(SandboxBaseModel):
     deny_out: List[str] = Field(default_factory=list, alias="denyOut")
 
 
+class SandboxTimeoutUpdateParams(SandboxBaseModel):
+    duration_minutes: Optional[int] = Field(
+        default=None, serialization_alias="durationMinutes"
+    )
+    timeout_minutes: Optional[int] = Field(
+        default=None, serialization_alias="timeoutMinutes"
+    )
+    idle_timeout_minutes: Optional[int] = Field(
+        default=None, serialization_alias="idleTimeoutMinutes"
+    )
+
+
+class SandboxTimeoutUpdateResult(SandboxBaseModel):
+    success: bool
+    id: str
+    timeout_minutes: Optional[int] = Field(default=None, alias="timeoutMinutes")
+    expires_at: Optional[int] = Field(default=None, alias="expiresAt")
+    idle_timeout_minutes: Optional[int] = Field(
+        default=None, alias="idleTimeoutMinutes"
+    )
+    last_activity_at: Optional[int] = Field(default=None, alias="lastActivityAt")
+
+
+class SandboxKeepaliveResult(SandboxBaseModel):
+    success: bool
+    id: str
+    last_activity_at: Optional[int] = Field(default=None, alias="lastActivityAt")
+    idle_timeout_minutes: Optional[int] = Field(
+        default=None, alias="idleTimeoutMinutes"
+    )
+    idle_expires_at: Optional[int] = Field(default=None, alias="idleExpiresAt")
+    expires_at: Optional[int] = Field(default=None, alias="expiresAt")
+
+
 class SandboxNetworkUpdateResult(SandboxBaseModel):
     network: SandboxNetworkPolicy
 
@@ -196,6 +230,10 @@ class Sandbox(SandboxBaseModel):
     memory_mib: Optional[int] = Field(default=None, alias="memMiB")
     disk_mib: Optional[int] = Field(default=None, alias="diskSizeMiB")
     timeout_minutes: Optional[int] = Field(default=None, alias="timeoutMinutes")
+    expires_at: Optional[int] = Field(default=None, alias="expiresAt")
+    idle_timeout_minutes: Optional[int] = Field(
+        default=None, alias="idleTimeoutMinutes"
+    )
     runtime: Optional[SandboxRuntimeTarget]
     exposed_ports: List[SandboxExposeResult] = Field(
         default_factory=list,
@@ -216,6 +254,8 @@ class Sandbox(SandboxBaseModel):
         "memory_mib",
         "disk_mib",
         "timeout_minutes",
+        "expires_at",
+        "idle_timeout_minutes",
         mode="before",
     )
     @classmethod
@@ -267,6 +307,9 @@ class _SandboxLaunchCommonParams(SandboxBaseModel):
     )
     timeout_minutes: Optional[int] = Field(
         default=None, serialization_alias="timeoutMinutes"
+    )
+    idle_timeout_minutes: Optional[int] = Field(
+        default=None, serialization_alias="idleTimeoutMinutes"
     )
     allow_internet_access: Optional[bool] = Field(
         default=None,

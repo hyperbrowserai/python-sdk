@@ -88,6 +88,14 @@ class SandboxNetworkPolicy(TypedDict, total=False):
     deny_out: List[str]
 
 
+class SandboxTimeoutUpdateParams(TypedDict, total=False):
+    """Parameters for updating or extending a running sandbox's timeout."""
+
+    duration_minutes: Optional[int]
+    timeout_minutes: Optional[int]
+    idle_timeout_minutes: Optional[int]
+
+
 class _CreateSandboxCommon(TypedDict, total=False):
     """Fields shared by image- and snapshot-based sandbox launches."""
 
@@ -96,6 +104,7 @@ class _CreateSandboxCommon(TypedDict, total=False):
     exposed_ports: Optional[List[SandboxExposeParams]]
     mounts: Optional[Dict[str, SandboxVolumeMount]]
     timeout_minutes: Optional[int]
+    idle_timeout_minutes: Optional[int]
     allow_internet_access: Optional[bool]
     allow_out: Optional[List[str]]
     deny_out: Optional[List[str]]
