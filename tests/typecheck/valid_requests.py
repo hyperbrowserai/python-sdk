@@ -178,6 +178,13 @@ def valid_sync_requests(client: Hyperbrowser) -> None:
     client.agents.gemini_computer_use.start(
         {
             "task": "Complete the task",
+            "llm": "gemini-helium",
+            "reasoning_effort": "xhigh",
+        }
+    )
+    client.agents.gemini_computer_use.start(
+        {
+            "task": "Complete the task",
             "llm": "gemini-4-neon",
             "reasoning_effort": "xhigh",
         }
