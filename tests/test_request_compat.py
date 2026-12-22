@@ -127,18 +127,29 @@ def test_cua_custom_base_url_serializes_for_mapping_and_legacy_model():
     }
 
 
-def test_claude_computer_use_serializes_reasoning_effort_for_mapping_and_legacy_model():
+@pytest.mark.parametrize(
+    ("llm", "reasoning_effort"),
+    [
+        ("claude-opus-5-6", "xhigh"),
+        ("claude-sonnet-5-6", "max"),
+        ("claude-opus-5-5", "xhigh"),
+    ],
+)
+def test_claude_computer_use_serializes_reasoning_effort_for_mapping_and_legacy_model(
+    llm,
+    reasoning_effort,
+):
     mapping = {
         "task": "Complete the task",
-        "llm": "claude-opus-5-5",
-        "reasoning_effort": "xhigh",
+        "llm": llm,
+        "reasoning_effort": reasoning_effort,
         "use_custom_api_keys": True,
         "api_keys": {"anthropic": "anthropic-key"},
     }
     legacy = StartClaudeComputerUseTaskParams(
         task="Complete the task",
-        llm="claude-opus-5-5",
-        reasoning_effort="xhigh",
+        llm=llm,
+        reasoning_effort=reasoning_effort,
         use_custom_api_keys=True,
         api_keys=ClaudeComputerUseApiKeys(anthropic="anthropic-key"),
     )
@@ -149,8 +160,8 @@ def test_claude_computer_use_serializes_reasoning_effort_for_mapping_and_legacy_
     )
     assert dump_request(mapping, StartClaudeComputerUseTaskParams) == {
         "task": "Complete the task",
-        "llm": "claude-opus-5-5",
-        "reasoningEffort": "xhigh",
+        "llm": llm,
+        "reasoningEffort": reasoning_effort,
         "useCustomApiKeys": True,
         "apiKeys": {"anthropic": "anthropic-key"},
     }
