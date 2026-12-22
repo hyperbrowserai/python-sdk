@@ -89,6 +89,7 @@ HyperAgentLlm = Literal[
     "gemini-3-flash-preview",
 ]
 ClaudeComputerUseLlm = Literal[
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-fable-5-2",
     "claude-fable-5-1",
@@ -97,6 +98,7 @@ ClaudeComputerUseLlm = Literal[
     "claude-opus-4-7",
     "claude-opus-4-6",
     "claude-opus-4-5",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-sonnet-5",
     "claude-sonnet-4-6",
