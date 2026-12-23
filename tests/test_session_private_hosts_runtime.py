@@ -353,3 +353,72 @@ def test_connect_runtime_rejects_unavailable_session(is_async, monkeypatch):
     finally:
         run(client.close)
         loop.close()
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
+def test_connect_runtime_supports_secret_process_start(is_async, monkeypatch):
+    loop = asyncio.new_event_loop()
+
+    def run(fn, *args, **kwargs):
+        res = fn(*args, **kwargs)
+        return loop.run_until_complete(res) if is_async else res
+
+    control_requests = []
+
+    def control_handler(req: httpx.Request) -> httpx.Response:
+        control_requests.append(req)
+        if req.method == "GET" and req.url.path == "/api/sandbox/sess_vm_sec":
+            return httpx.Response(200, json=_browser_runtime_payload("sess_vm_sec"))
+        if (
+            req.method == "POST"
+            and req.url.path == "/api/sandbox/sess_vm_sec/processes"
+        ):
+            body = json.loads(req.content)
+            assert body["command"] == "tailscale up --auth-key=$TS_AUTHKEY"
+            assert body["runAs"] == "root"
+            assert body["secrets"] == {"TS_AUTHKEY": {"name": "ts_authkey"}}
+            return httpx.Response(
+                200,
+                json={
+                    "process": {
+                        "id": "proc_sec_1",
+                        "status": "running",
+                        "command": body["command"],
+                        "cwd": "/",
+                        "pid": 99,
+                        "startedAt": 1700000000000,
+                    },
+                    "secrets": [
+                        {
+                            "env": "TS_AUTHKEY",
+                            "secretId": "sec_1",
+                            "name": "ts_authkey",
+                            "version": 1,
+                        }
+                    ],
+                },
+            )
+        raise AssertionError(f"Unexpected control request: {req.method} {req.url}")
+
+    def runtime_handler(req: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unexpected runtime request: {req.method} {req.url}")
+
+    client = _make_runtime_test_fixture(
+        is_async, monkeypatch, control_handler, runtime_handler
+    )
+    try:
+        runtime = run(client.sessions.connect_runtime, "sess_vm_sec")
+        handle = run(
+            runtime.processes.start,
+            "tailscale up --auth-key=$TS_AUTHKEY",
+            run_as="root",
+            secrets={"TS_AUTHKEY": {"name": "ts_authkey"}},
+        )
+        assert handle.id == "proc_sec_1"
+        assert handle.secrets is not None
+        assert len(handle.secrets) == 1
+        assert handle.secrets[0].env == "TS_AUTHKEY"
+        assert len(control_requests) == 2
+    finally:
+        run(client.close)
+        loop.close()

@@ -27,7 +27,13 @@ from hyperbrowser.types import (
     UpdateSessionSolveCaptchasParams as UpdateSessionSolveCaptchasParamsDict,
 )
 
-from ..sandboxes.shared import _copy_model, _expires_within_buffer
+from ..sandboxes.shared import (
+    OnePasswordSourceInput,
+    SecretReferences,
+    VaultSourceInput,
+    _copy_model,
+    _expires_within_buffer,
+)
 from ....models.consts import SessionRegion
 from ....models.sandbox import (
     SandboxExecParams,
@@ -102,7 +108,8 @@ class SessionRuntimeHandle:
         )
         self.processes = SandboxProcessesApi(
             self._transport,
-            sandbox_id=detail.id,
+            self._start_secret_process,
+            detail.id,
         )
         self.files = SandboxFilesApi(
             self._transport,
@@ -165,6 +172,9 @@ class SessionRuntimeHandle:
         timeout_sec: Optional[int] = None,
         run_as: Optional[str] = None,
         max_output_bytes: int = 64 * 1024 * 1024,
+        secrets: Optional[SecretReferences] = None,
+        vault: Optional[VaultSourceInput] = None,
+        one_password: Optional[OnePasswordSourceInput] = None,
     ) -> SandboxProcessResult:
         """Run a command to completion in the browser session VM.
 
@@ -179,7 +189,13 @@ class SessionRuntimeHandle:
             timeout_sec=timeout_sec,
             run_as=run_as,
             max_output_bytes=max_output_bytes,
+            secrets=secrets,
+            vault=vault,
+            one_password=one_password,
         )
+
+    def _start_secret_process(self, payload: Dict[str, object]) -> dict:
+        return self._service._client.sandboxes.start_secret_process(self.id, payload)
 
     def get_process(self, process_id: str) -> SandboxProcessHandle:
         return self.processes.get(process_id)
