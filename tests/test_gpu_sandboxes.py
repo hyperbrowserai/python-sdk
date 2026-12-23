@@ -317,6 +317,93 @@ def test_gpu_image_identity_and_unsupported_input():
         )
 
 
+@pytest.mark.parametrize("state", ["older_ready", "not_ready", "empty", "error"])
+def test_gpu_catalog_lookup(run_sdk, state):
+    fingerprint = "a" * 64
+    name = image_build_name(
+        source="dockerfile", fingerprint=fingerprint, enable_gpu_builds=True
+    )
+    pages = []
+    history = []
+    image = {
+        "id": "old-gpu-image",
+        "imageName": name,
+        "namespace": "team-1",
+        "uploaded": False,
+        "ready": True,
+        "gpuImageReady": True,
+        "createdAt": "2024-01-01T00:00:00Z",
+        "updatedAt": "2024-01-01T00:00:00Z",
+    }
+
+    def handler(request):
+        assert request.method == "GET", "Do not submit a duplicate GPU build"
+        if request.url.path == "/api/images/builds":
+            history.append(request)
+            return httpx.Response(
+                200,
+                json={
+                    "builds": [
+                        dict(CONTRACT["gpuReady"], id=str(i), imageName=f"newer-{i}")
+                        for i in range(100)
+                    ]
+                },
+            )
+        assert request.url.path == "/api/images"
+        assert request.url.params["search"] == name
+        page = int(request.url.params["page"])
+        pages.append(page)
+        if state == "error":
+            return httpx.Response(400, json={"message": "catalog failed"})
+        if state == "empty":
+            payload = {"images": []}
+        elif state == "not_ready":
+            payload = {"images": [dict(image, gpuImageReady=False)]}
+        elif page == 1:
+            payload = {
+                "images": [
+                    dict(image, id=f"unpublished-{i}", gpuImageReady=False)
+                    for i in range(100)
+                ],
+                "totalCount": 101,
+            }
+        else:
+            payload = {"images": [image], "totalCount": 101}
+        return httpx.Response(200, json=payload)
+
+    async def scenario(service):
+        if state == "error":
+            with pytest.raises(HyperbrowserError, match="catalog failed"):
+                await call(
+                    service.get_or_build_image(
+                        context_path=".",
+                        expected_context_fingerprint=fingerprint,
+                        enable_gpu_builds=True,
+                    )
+                )
+            return
+        found = await call(service.find_ready_image(name, enable_gpu_builds=True))
+        if state != "older_ready":
+            assert found is None
+            return
+        assert found is not None
+        assert found.id == "old-gpu-image"
+        assert found.gpu_image_ready is True
+        result = await call(
+            service.get_or_build_image(
+                context_path=".",
+                expected_context_fingerprint=fingerprint,
+                enable_gpu_builds=True,
+            )
+        )
+        assert result.outcome == "reused"
+        assert result.image_id == found.id
+
+    run_sdk(handler, scenario)
+    assert pages == ([1, 2, 1, 2] if state == "older_ready" else [1])
+    assert history == []
+
+
 @pytest.mark.parametrize(
     "mode", ["created", "joined", "reused", "cpu_only", "detached"]
 )
@@ -400,6 +487,7 @@ def test_gpu_build_resolution(run_sdk, tmp_path, mode):
         assert result.image_id == (None if mode == "detached" else "gpu-image-1")
 
     run_sdk(handler, scenario)
+    assert calls[:2] == [("GET", "/api/images"), ("GET", "/api/images/builds")]
     assert not any(path.endswith("/cancel") for _, path in calls)
     assert len(polls) == (0 if mode in ("reused", "detached") else 2)
 

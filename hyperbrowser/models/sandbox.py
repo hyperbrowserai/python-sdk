@@ -409,6 +409,7 @@ class SandboxImageSummary(SandboxBaseModel):
     image_init: Optional[SandboxImageInit] = Field(default=None, alias="imageInit")
     uploaded: bool
     ready: Optional[bool] = None
+    gpu_image_ready: Optional[bool] = Field(default=None, alias="gpuImageReady")
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
 
