@@ -1,15 +1,23 @@
 import warnings
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Dict, IO, List, Optional, Union, overload
+from urllib.parse import quote
 
+from .sandboxes.sandbox_files import SandboxFilesApi
+from .sandboxes.sandbox_processes import SandboxProcessHandle, SandboxProcessesApi
+from .sandboxes.sandbox_terminal import SandboxTerminalApi
+from .sandboxes.sandbox_transport import RuntimeTransport
 from .session_credentials import SessionCredentialsManager
 from .webmcp import WebMCPManager
-from collections.abc import Mapping
-from typing import IO, List, Optional, Union, overload
 
 from hyperbrowser.client._request import coerce_request, dump_request
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.sandbox_common import RuntimeConnection
 from hyperbrowser.types import (
     CaptchaEvaluationParams as CaptchaEvaluationParamsDict,
     CreateSessionParams as CreateSessionParamsDict,
+    SandboxExecParams as SandboxExecParamsDict,
     SessionEventLogListParams as SessionEventLogListParamsDict,
     SessionGetParams as SessionGetParamsDict,
     SessionListParams as SessionListParamsDict,
@@ -17,6 +25,15 @@ from hyperbrowser.types import (
     UpdateSessionProxyParams as UpdateSessionProxyParamsDict,
     UpdateSessionScreenParams as UpdateSessionScreenParamsDict,
     UpdateSessionSolveCaptchasParams as UpdateSessionSolveCaptchasParamsDict,
+)
+
+from ..sandboxes.shared import _copy_model, _expires_within_buffer
+from ....models.consts import SessionRegion
+from ....models.sandbox import (
+    SandboxExecParams,
+    SandboxProcessResult,
+    SandboxRuntimeTarget,
+    SessionRuntimeDetail,
 )
 
 from ....models.session import (
@@ -67,6 +84,150 @@ class SessionEventLogsManager:
         return SessionEventLogListResponse(**response.data)
 
 
+class SessionRuntimeHandle:
+    """Handle for running processes, file operations, and terminals inside an
+    eligible VM-backed browser session."""
+
+    def __init__(self, service: "SessionManager", detail: SessionRuntimeDetail):
+        self._service = service
+        self._detail = detail
+        runtime_timeout = getattr(service._client, "timeout", 30)
+        runtime_proxy_override = getattr(
+            service._client.config, "runtime_proxy_override", None
+        )
+        self._transport = RuntimeTransport(
+            self._resolve_runtime_connection,
+            runtime_timeout,
+            runtime_proxy_override,
+        )
+        self.processes = SandboxProcessesApi(
+            self._transport,
+            sandbox_id=detail.id,
+        )
+        self.files = SandboxFilesApi(
+            self._transport,
+            self._resolve_runtime_socket_info,
+            runtime_proxy_override,
+        )
+        self.terminal = SandboxTerminalApi(
+            self._transport,
+            self._resolve_runtime_socket_info,
+            runtime_proxy_override,
+        )
+        self.pty = self.terminal
+
+    @property
+    def id(self) -> str:
+        return self._detail.id
+
+    @property
+    def status(self) -> str:
+        return self._detail.status
+
+    @property
+    def region(self) -> Optional[SessionRegion]:
+        return self._detail.region
+
+    @property
+    def runtime(self) -> Optional[SandboxRuntimeTarget]:
+        return self._detail.runtime
+
+    @property
+    def token_expires_at(self) -> Optional[datetime]:
+        return self._detail.token_expires_at
+
+    @property
+    def session_url(self) -> Optional[str]:
+        return self._detail.session_url
+
+    def to_dict(self):
+        return self._detail.model_dump()
+
+    def to_json(self):
+        return self.to_dict()
+
+    def info(self) -> SessionRuntimeDetail:
+        detail = self._service._get_runtime_detail(self.id)
+        self._detail = detail
+        return _copy_model(self._detail)
+
+    def refresh(self) -> "SessionRuntimeHandle":
+        self.info()
+        return self
+
+    def exec(
+        self,
+        input: Union[SandboxExecParamsDict, SandboxExecParams, str],
+        *,
+        cwd: Optional[str] = None,
+        env: Optional[Dict[str, str]] = None,
+        timeout_ms: Optional[int] = None,
+        timeout_sec: Optional[int] = None,
+        run_as: Optional[str] = None,
+        max_output_bytes: int = 64 * 1024 * 1024,
+    ) -> SandboxProcessResult:
+        """Run a command to completion in the browser session VM.
+
+        Pass ``run_as="root"`` when starting privileged network daemons such as
+        ``tailscaled`` or ``wg-quick``.
+        """
+        return self.processes.exec(
+            input,
+            cwd=cwd,
+            env=env,
+            timeout_ms=timeout_ms,
+            timeout_sec=timeout_sec,
+            run_as=run_as,
+            max_output_bytes=max_output_bytes,
+        )
+
+    def get_process(self, process_id: str) -> SandboxProcessHandle:
+        return self.processes.get(process_id)
+
+    def _resolve_runtime_connection(
+        self, force_refresh: bool = False
+    ) -> RuntimeConnection:
+        if self._detail.status in {"closed", "error", "close-error"}:
+            raise HyperbrowserError(
+                f"Session {self.id} runtime is not running",
+                status_code=409,
+                code="session_runtime_not_running",
+                retryable=False,
+                service="runtime",
+            )
+        if (
+            not force_refresh
+            and self._detail.status == "active"
+            and self._detail.token
+            and self._detail.runtime is not None
+            and not _expires_within_buffer(self._detail.token_expires_at)
+        ):
+            return RuntimeConnection(
+                sandbox_id=self.id,
+                base_url=self._detail.runtime.base_url,
+                token=self._detail.token,
+            )
+
+        detail = self._service._get_runtime_detail(self.id)
+        self._detail = detail
+        if detail.status != "active" or not detail.token or detail.runtime is None:
+            raise HyperbrowserError(
+                f"Session {self.id} runtime is not running",
+                status_code=409,
+                code="session_runtime_not_running",
+                retryable=False,
+                service="runtime",
+            )
+        return RuntimeConnection(
+            sandbox_id=self.id,
+            base_url=detail.runtime.base_url,
+            token=detail.token,
+        )
+
+    def _resolve_runtime_socket_info(self) -> RuntimeConnection:
+        return self._resolve_runtime_connection()
+
+
 class SessionManager:
     _has_warned_update_profile_params_boolean_deprecated: bool = False
 
@@ -98,6 +259,30 @@ class SessionManager:
             params=dump_request(params, SessionGetParams),
         )
         return SessionDetail(**response.data)
+
+    def connect_runtime(self, id: str) -> SessionRuntimeHandle:
+        """Connect to the sandbox runtime of an eligible VM-backed browser session.
+
+        Returns a handle supporting process execution (including ``run_as="root"``),
+        file operations, and terminal sessions without requiring full sandbox
+        metadata fields.
+        """
+        detail = self._get_runtime_detail(id)
+        if detail.status != "active" or not detail.token or detail.runtime is None:
+            raise HyperbrowserError(
+                f"Session {id} runtime is not running",
+                status_code=409,
+                code="session_runtime_not_running",
+                retryable=False,
+                service="runtime",
+            )
+        return SessionRuntimeHandle(self, detail)
+
+    def _get_runtime_detail(self, id: str) -> SessionRuntimeDetail:
+        response = self._client.transport.get(
+            self._client._build_url(f"/sandbox/{quote(str(id), safe='')}")
+        )
+        return SessionRuntimeDetail(**response.data)
 
     def stop(self, id: str) -> BasicResponse:
         response = self._client.transport.put(

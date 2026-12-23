@@ -196,3 +196,10 @@ def invalid_customer_protected_requests(client: Hyperbrowser) -> None:
     sandbox = client.sandboxes.get("s")
     sandbox.exec("x", vault={"name": "v", "unwrapped": {"A": {"version": 1}}})  # M,P
     sandbox.exec("x", secrets={"A": {"name": "a", "unwrapped": 1}})  # M,P
+
+
+def invalid_private_hosts_and_runtime_requests(client: Hyperbrowser) -> None:
+    client.sessions.create({"private_hosts": "10.0.0.1"})  # M,P
+    client.sessions.create({"privateHosts": ["10.0.0.1"]})  # M,P
+    runtime = client.sessions.connect_runtime("s")
+    runtime.exec({"command": "id", "run_as": 0})  # M,P
