@@ -3,10 +3,14 @@ from typing_extensions import Literal, Required, TypedDict, TypeAlias
 
 from hyperbrowser.tools.schema import (
     BROWSER_USE_SCHEMA,
+    CLAUDE_COMPUTER_USE_DESCRIPTION,
+    CLAUDE_COMPUTER_USE_SCHEMA,
     CRAWL_SCHEMA,
     EXTRACT_SCHEMA,
     FILL_CREDENTIAL_DESCRIPTION,
     FILL_CREDENTIAL_SCHEMA,
+    OPENAI_CUA_DESCRIPTION,
+    OPENAI_CUA_SCHEMA,
     SCRAPE_SCHEMA,
     SCREENSHOT_SCHEMA,
 )
@@ -105,6 +109,29 @@ BROWSER_USE_TOOL_OPENAI: ChatCompletionToolParam = {
         "strict": True,
     },
 }
+
+CLAUDE_COMPUTER_USE_TOOL_OPENAI: ChatCompletionToolParam = {
+    "type": "function",
+    "function": {
+        "name": "claude_computer_use",
+        "description": CLAUDE_COMPUTER_USE_DESCRIPTION,
+        "parameters": CLAUDE_COMPUTER_USE_SCHEMA,
+        "strict": True,
+    },
+}
+
+
+OPENAI_CUA_TOOL_OPENAI: ChatCompletionToolParam = {
+    "type": "function",
+    "function": {
+        "name": "openai_cua",
+        "description": OPENAI_CUA_DESCRIPTION,
+        "parameters": OPENAI_CUA_SCHEMA,
+        "strict": True,
+    },
+}
+
+
 
 FILL_CREDENTIAL_TOOL_OPENAI: ChatCompletionToolParam = {
     "type": "function",

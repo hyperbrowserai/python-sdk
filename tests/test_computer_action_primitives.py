@@ -65,6 +65,30 @@ def run(result):
 
 
 @pytest.mark.parametrize("by_id", [False, True])
+def test_click_at_cursor_helper(manager, by_id):
+    driver, session, calls = manager
+    target = "session-id" if by_id else session
+    assert run(driver.click_at_cursor(target)).success
+    assert calls[-1][2] == {
+        "action": "click",
+        "button": "left",
+        "numClicks": 1,
+        "returnScreenshot": False,
+    }
+    assert run(driver.click_at_cursor(target, "right", 2, True, ["CTRL"])).success
+    assert calls[-1][2] == {
+        "action": "click",
+        "button": "right",
+        "numClicks": 2,
+        "returnScreenshot": True,
+        "keys": ["CTRL"],
+    }
+    assert [call for call in calls if call[0] == "get"] == (
+        [("get", target)] * 2 if by_id else []
+    )
+
+
+@pytest.mark.parametrize("by_id", [False, True])
 def test_cursor_position_helper(manager, by_id):
     driver, session, calls = manager
     result = run(driver.cursor_position("session-id" if by_id else session, True))

@@ -154,6 +154,45 @@ BROWSER_USE_LLM_SCHEMA = {
     "default": "gemini-2.0-flash",
 }
 
+def _computer_use_schema():
+    return {
+        "type": "object",
+        "properties": {
+            "task": {
+                "type": "string",
+                "description": "The text description of the task to be performed by the agent.",
+            },
+            "session_options": {
+                "type": "object",
+                "description": "The options for the browser session that will be used.",
+                "properties": {
+                    "use_proxy": {
+                        "type": "boolean",
+                        "description": "Whether the browser session uses a proxy.",
+                    },
+                },
+                "required": ["use_proxy"],
+                "additionalProperties": False,
+            },
+        },
+        "required": ["task", "session_options"],
+        "additionalProperties": False,
+    }
+
+
+CLAUDE_COMPUTER_USE_SCHEMA = _computer_use_schema()
+OPENAI_CUA_SCHEMA = _computer_use_schema()
+CLAUDE_COMPUTER_USE_DESCRIPTION = (
+    "Use Anthropic's Claude model to perform complex browser tasks that require "
+    "multi-step reasoning and context. Provide detailed instructions and the desired "
+    "outcome. Returns the completed result or an error message."
+)
+OPENAI_CUA_DESCRIPTION = (
+    "Use OpenAI's model to perform general-purpose browser tasks such as navigating "
+    "pages or completing forms. Provide step-by-step instructions and the desired "
+    "outcome. Returns the completed result or an error message."
+)
+
 BROWSER_USE_SCHEMA = {
     "type": "object",
     "properties": {

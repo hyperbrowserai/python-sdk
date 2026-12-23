@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import IO, List, Optional, Union, overload
 
 from hyperbrowser.client._request import coerce_request, dump_request
+from hyperbrowser.exceptions import HyperbrowserError
 from hyperbrowser.types import (
     CaptchaEvaluationParams as CaptchaEvaluationParamsDict,
     CreateSessionParams as CreateSessionParamsDict,
@@ -173,22 +174,22 @@ class SessionManager:
         return GetSessionDownloadsUrlResponse(**response.data)
 
     async def upload_file(
-        self, id: str, file_input: Union[str, IO]
+        self,
+        id: str,
+        file_input: Union[str, bytes, IO],
+        file_name: Optional[str] = None,
     ) -> UploadFileResponse:
-        response = None
+        """Upload a path or file object, or bytes with an explicit filename."""
+        if isinstance(file_input, bytes) and not file_name:
+            raise HyperbrowserError("file_name is required when uploading bytes")
+        url = self._client._build_url(f"/session/{id}/uploads")
         if isinstance(file_input, str):
             with open(file_input, "rb") as file_obj:
-                files = {"file": file_obj}
-                response = await self._client.transport.post(
-                    self._client._build_url(f"/session/{id}/uploads"),
-                    files=files,
-                )
+                files = {"file": (file_name, file_obj) if file_name else file_obj}
+                response = await self._client.transport.post(url, files=files)
         else:
-            files = {"file": file_input}
-            response = await self._client.transport.post(
-                self._client._build_url(f"/session/{id}/uploads"),
-                files=files,
-            )
+            files = {"file": (file_name, file_input) if file_name else file_input}
+            response = await self._client.transport.post(url, files=files)
 
         return UploadFileResponse(**response.data)
 
