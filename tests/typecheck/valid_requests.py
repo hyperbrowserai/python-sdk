@@ -1,3 +1,4 @@
+from io import BytesIO
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
@@ -21,7 +22,34 @@ from hyperbrowser.models import (
     ComputerActionResponse,
 )
 from hyperbrowser.types import ScrollActionParams
-from hyperbrowser.tools import CredentialFillTool, WebsiteExtractTool
+from hyperbrowser.tools import (
+    ClaudeComputerUseTool,
+    CredentialFillTool,
+    OpenAICuaTool,
+    WebsiteExtractTool,
+)
+
+
+def valid_sync_parity_requests(client: Hyperbrowser) -> None:
+    client.sessions.upload_file("session", "example.txt")
+    client.sessions.upload_file("session", BytesIO(b"data"), "example.txt")
+    client.sessions.upload_file("session", b"data", file_name="example.txt")
+    client.computer_action.click_at_cursor("session", "right", 2, True, ["CTRL"])
+    ClaudeComputerUseTool.runnable(
+        client, {"task": "Read a page", "session_options": {"use_proxy": False}}
+    )
+    OpenAICuaTool.runnable(client, {"task": "Read a page"})
+
+
+async def valid_async_parity_requests(client: AsyncHyperbrowser) -> None:
+    await client.sessions.upload_file("session", "example.txt")
+    await client.sessions.upload_file("session", BytesIO(b"data"), "example.txt")
+    await client.sessions.upload_file("session", b"data", file_name="example.txt")
+    await client.computer_action.click_at_cursor("session", keys=["CTRL"])
+    await ClaudeComputerUseTool.async_runnable(client, {"task": "Read a page"})
+    await OpenAICuaTool.async_runnable(
+        client, {"task": "Read a page", "session_options": {"use_proxy": False}}
+    )
 
 
 class ProductResult(BaseModel):

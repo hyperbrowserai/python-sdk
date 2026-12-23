@@ -1,12 +1,18 @@
 import json
-from typing import Any, Dict, Mapping, cast
+from typing import Any, Dict, Mapping, Union, cast
 
 from hyperbrowser import Hyperbrowser, AsyncHyperbrowser
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.models import (
+    StartClaudeComputerUseTaskParams as LegacyStartClaudeComputerUseTaskParams,
+    StartCuaTaskParams as LegacyStartCuaTaskParams,
+)
 from hyperbrowser.models.credential import CredentialFillResult
 from hyperbrowser.types import (
     StartBrowserUseTaskParams,
+    StartClaudeComputerUseTaskParams,
     StartCrawlJobParams,
+    StartCuaTaskParams,
     StartExtractJobParams,
     StartScrapeJobParams,
     WebsiteExtractToolParams,
@@ -14,16 +20,20 @@ from hyperbrowser.types import (
 
 from .openai import (
     BROWSER_USE_TOOL_OPENAI,
+    CLAUDE_COMPUTER_USE_TOOL_OPENAI,
     EXTRACT_TOOL_OPENAI,
     FILL_CREDENTIAL_TOOL_OPENAI,
+    OPENAI_CUA_TOOL_OPENAI,
     SCRAPE_TOOL_OPENAI,
     SCREENSHOT_TOOL_OPENAI,
     CRAWL_TOOL_OPENAI,
 )
 from .anthropic import (
     BROWSER_USE_TOOL_ANTHROPIC,
+    CLAUDE_COMPUTER_USE_TOOL_ANTHROPIC,
     EXTRACT_TOOL_ANTHROPIC,
     FILL_CREDENTIAL_TOOL_ANTHROPIC,
+    OPENAI_CUA_TOOL_ANTHROPIC,
     SCRAPE_TOOL_ANTHROPIC,
     SCREENSHOT_TOOL_ANTHROPIC,
     CRAWL_TOOL_ANTHROPIC,
@@ -149,6 +159,48 @@ class BrowserUseTool:
         )
 
 
+class ClaudeComputerUseTool:
+    openai_tool_definition = CLAUDE_COMPUTER_USE_TOOL_OPENAI
+    anthropic_tool_definition = CLAUDE_COMPUTER_USE_TOOL_ANTHROPIC
+
+    @staticmethod
+    def runnable(
+        hb: Hyperbrowser,
+        params: Union[StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams],
+    ) -> str:
+        resp = hb.agents.claude_computer_use.start_and_wait(params=params)
+        return (resp.data.final_result if resp.data else None) or resp.error or ""
+
+    @staticmethod
+    async def async_runnable(
+        hb: AsyncHyperbrowser,
+        params: Union[StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams],
+    ) -> str:
+        resp = await hb.agents.claude_computer_use.start_and_wait(params=params)
+        return (resp.data.final_result if resp.data else None) or resp.error or ""
+
+
+class OpenAICuaTool:
+    openai_tool_definition = OPENAI_CUA_TOOL_OPENAI
+    anthropic_tool_definition = OPENAI_CUA_TOOL_ANTHROPIC
+
+    @staticmethod
+    def runnable(
+        hb: Hyperbrowser,
+        params: Union[StartCuaTaskParams, LegacyStartCuaTaskParams],
+    ) -> str:
+        resp = hb.agents.cua.start_and_wait(params=params)
+        return (resp.data.final_result if resp.data else None) or resp.error or ""
+
+    @staticmethod
+    async def async_runnable(
+        hb: AsyncHyperbrowser,
+        params: Union[StartCuaTaskParams, LegacyStartCuaTaskParams],
+    ) -> str:
+        resp = await hb.agents.cua.start_and_wait(params=params)
+        return (resp.data.final_result if resp.data else None) or resp.error or ""
+
+
 def _present(value: Any) -> bool:
     return value is not None and value != ""
 
@@ -270,4 +322,6 @@ __all__ = [
     "WebsiteExtractTool",
     "WebsiteExtractToolParams",
     "BrowserUseTool",
+    "ClaudeComputerUseTool",
+    "OpenAICuaTool",
 ]

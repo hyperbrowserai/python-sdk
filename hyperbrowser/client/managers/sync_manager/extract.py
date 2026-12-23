@@ -66,6 +66,7 @@ class ExtractManager:
                 job_status = job_status_resp.status
                 if job_status == "completed" or job_status == "failed":
                     return self.get(job_id)
+                failures = 0
             except Exception as e:
                 failures += 1
                 if failures >= POLLING_ATTEMPTS:

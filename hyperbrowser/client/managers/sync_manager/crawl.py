@@ -69,6 +69,7 @@ class CrawlManager:
                 job_status = job_status_resp.status
                 if job_status == "completed" or job_status == "failed":
                     break
+                failures = 0
             except Exception as e:
                 failures += 1
                 if failures >= POLLING_ATTEMPTS:

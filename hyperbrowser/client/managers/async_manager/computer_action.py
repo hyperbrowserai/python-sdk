@@ -112,6 +112,22 @@ class ComputerActionManager:
         )
         return await self._execute_request(session, params)
 
+    async def click_at_cursor(
+        self,
+        session: Union[SessionDetail, str],
+        button: ComputerActionMouseButton = "left",
+        num_clicks: int = 1,
+        return_screenshot: bool = False,
+        keys: Optional[List[str]] = None,
+    ) -> ComputerActionResponse:
+        return await self.click(
+            session,
+            button=button,
+            num_clicks=num_clicks,
+            return_screenshot=return_screenshot,
+            keys=keys,
+        )
+
     async def type_text(
         self,
         session: Union[SessionDetail, str],
