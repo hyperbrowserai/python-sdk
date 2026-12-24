@@ -18,6 +18,7 @@ class FetchParams(BaseModel):
     )
 
     url: str
+    fast_mode: Optional[bool] = Field(default=None, serialization_alias="fastMode")
     stealth: Optional[FetchStealthMode] = Field(
         default=None, serialization_alias="stealth"
     )
