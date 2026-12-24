@@ -234,6 +234,7 @@ class FetchParams(TypedDict, total=False):
     """Parameters for fetching and processing one web page."""
 
     url: Required[str]
+    fast_mode: Optional[bool]
     stealth: Optional[FetchStealthMode]
     outputs: Optional[FetchOutputOptions]
     browser: Optional[FetchBrowserOptions]
