@@ -648,15 +648,6 @@ class SandboxManager:
     ) -> Optional[SandboxImageSummary]:
         """Find an exact ready team image, including revisions awaiting backup."""
         gpu_ids = None
-        if enable_gpu_builds:
-            builds = self.list_image_builds({"status": "completed", "limit": 100})
-            gpu_ids = {
-                build.image_id
-                for build in builds.builds
-                if build.image_name == image_name and build.gpu_image_ready
-            }
-            if not gpu_ids:
-                return None
         page = 1
         while True:
             response = self.list_images(
@@ -665,12 +656,22 @@ class SandboxManager:
                 )
             )
             for image in response.images:
-                if (
-                    image.image_name == image_name
-                    and (gpu_ids is None or image.id in gpu_ids)
-                    and (image.uploaded or getattr(image, "ready", False))
-                ):
+                if image.image_name != image_name or not (image.uploaded or image.ready):
+                    continue
+                if not enable_gpu_builds or image.gpu_image_ready is True:
                     return image
+                if image.gpu_image_ready is None:
+                    if gpu_ids is None:
+                        builds = self.list_image_builds(
+                            {"status": "completed", "limit": 100}
+                        )
+                        gpu_ids = {
+                            build.image_id
+                            for build in builds.builds
+                            if build.image_name == image_name and build.gpu_image_ready
+                        }
+                    if image.id in gpu_ids:
+                        return image
             if len(response.images) < 100:
                 return None
             if response.total_count is not None and page * 100 >= response.total_count:
