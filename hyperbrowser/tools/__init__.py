@@ -47,11 +47,7 @@ from .anthropic import (
     CRAWL_TOOL_ANTHROPIC,
 )
 from .gemini import FILL_CREDENTIAL_TOOL_GEMINI
-from .schema import (
-    FILL_CREDENTIAL_DESCRIPTION,
-    FILL_CREDENTIAL_SCHEMA,
-    PLAYWRIGHT_EXECUTE_SCHEMA,
-)
+from .schema import FILL_CREDENTIAL_DESCRIPTION, FILL_CREDENTIAL_SCHEMA
 
 
 class WebsiteScrapeTool:
@@ -178,9 +174,7 @@ class ClaudeComputerUseTool:
     @staticmethod
     def runnable(
         hb: Hyperbrowser,
-        params: Union[
-            StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams
-        ],
+        params: Union[StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams],
     ) -> str:
         resp = hb.agents.claude_computer_use.start_and_wait(params=params)
         return (resp.data.final_result if resp.data else None) or resp.error or ""
@@ -188,9 +182,7 @@ class ClaudeComputerUseTool:
     @staticmethod
     async def async_runnable(
         hb: AsyncHyperbrowser,
-        params: Union[
-            StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams
-        ],
+        params: Union[StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams],
     ) -> str:
         resp = await hb.agents.claude_computer_use.start_and_wait(params=params)
         return (resp.data.final_result if resp.data else None) or resp.error or ""
@@ -325,30 +317,18 @@ class CredentialFillTool:
         return _fill_credential_result_text(result)
 
 
-def _playwright_request(params: Any) -> PlaywrightExecuteParams:
-    """The model's arguments. Raises ``invalid_request`` when they are wrong."""
-    allowed = cast(Mapping[str, Any], PLAYWRIGHT_EXECUTE_SCHEMA["properties"])
-    problems = []
-    if isinstance(params, Mapping):
-        # Null is how strict mode says "not given".
-        params = {key: value for key, value in params.items() if value is not None}
-        # `executor` too: the application picks one, not the model.
-        problems = [
-            f"{key}: not an argument of this tool"
-            for key in params
-            if key not in allowed
-        ]
-    if not problems:
-        try:
-            return PlaywrightExecuteParams.model_validate(params)
-        except ValidationError as error:
-            problems = [
-                f"{'.'.join(map(str, item['loc'])) or 'arguments'}: {item['msg']}"
-                for item in error.errors()
-            ]
-    raise HyperbrowserError(
-        "; ".join(problems), code="invalid_request", retryable=False
-    )
+def _playwright_request(params: Mapping[str, Any]) -> PlaywrightExecuteParams:
+    # Only what the tool offers: the application picks the executor, not the model.
+    # Null is how strict mode says "not given".
+    given = {
+        key: params[key]
+        for key in ("code", "timeout_seconds")
+        if params.get(key) is not None
+    }
+    try:
+        return PlaywrightExecuteParams.model_validate(given)
+    except ValidationError as error:
+        raise HyperbrowserError(str(error), code="invalid_request", retryable=False)
 
 
 def _playwright_result_text(result: PlaywrightExecuteResponse) -> str:

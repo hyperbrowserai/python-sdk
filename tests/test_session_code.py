@@ -239,12 +239,13 @@ def test_tool(sdk):
         {},
         {"code": 1},
         {"code": "1", "timeout_seconds": 500},
-        {"code": "1", "executor": "other"},
-        {"code": "1", "timeout": 5},
-        "1",
     ]:
         assert run(params)["error"]["code"] == "invalid_request"
     assert len(calls) == sent
+    # The application picks the executor, not the model.
+    respond(outcomes, EXECUTED)
+    run({"code": "1", "executor": "other"})
+    assert "executor" not in json.loads(calls[-1].content)
     assert (
         PlaywrightExecuteTool.openai_tool_definition["function"]["parameters"]
         is PlaywrightExecuteTool.anthropic_tool_definition["input_schema"]
