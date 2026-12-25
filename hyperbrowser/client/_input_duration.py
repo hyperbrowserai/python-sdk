@@ -20,7 +20,7 @@ def input_duration_seconds(payload: Mapping[str, Any]) -> float:
     if payload["action"] == "type_text":
         if payload.get("smooth"):
             duration = len(payload["text"]) * SMOOTH_CHARACTER_SECONDS
-        elif payload.get("delayMs"):
+        elif payload.get("delayMs") is not None:
             duration = len(payload["text"]) * (
                 payload["delayMs"] / 1000 + CHARACTER_OVERHEAD_SECONDS
             )
