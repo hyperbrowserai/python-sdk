@@ -239,6 +239,7 @@ def test_tool(sdk):
         {},
         {"code": 1},
         {"code": "1", "timeout_seconds": 500},
+        "1",
     ]:
         assert run(params)["error"]["code"] == "invalid_request"
     assert len(calls) == sent

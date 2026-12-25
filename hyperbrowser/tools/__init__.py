@@ -317,7 +317,10 @@ class CredentialFillTool:
         return _fill_credential_result_text(result)
 
 
-def _playwright_request(params: Mapping[str, Any]) -> PlaywrightExecuteParams:
+def _playwright_request(params: Any) -> PlaywrightExecuteParams:
+    if not isinstance(params, Mapping):
+        # Fails validation, so the model gets an invalid_request error.
+        params = {}
     # Only what the tool offers: the application picks the executor, not the model.
     # Null is how strict mode says "not given".
     given = {
