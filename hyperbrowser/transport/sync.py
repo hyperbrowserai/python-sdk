@@ -24,9 +24,13 @@ class SyncTransport(TransportStrategy):
     def __init__(self, api_key: str):
         self.client = httpx.Client(headers={"x-api-key": api_key})
 
-    def _handle_response(self, response: httpx.Response) -> APIResponse:
+    def _handle_response(
+        self, response: httpx.Response, *, raw: bool = False
+    ) -> APIResponse:
         try:
             response.raise_for_status()
+            if raw:
+                return APIResponse(response.content)
             try:
                 if not response.content:
                     return APIResponse.from_status(response.status_code)
@@ -105,7 +109,9 @@ class SyncTransport(TransportStrategy):
         follow_redirects: bool = False,
         *,
         timeout: Optional[float] = None,
+        raw: bool = False,
     ) -> APIResponse:
+        """With ``raw``, the response's data is its body as bytes, not parsed JSON."""
         if params:
             params = {k: v for k, v in params.items() if v is not None}
         kwargs = {}
@@ -117,7 +123,7 @@ class SyncTransport(TransportStrategy):
                 response = self.client.get(
                     url, params=params, follow_redirects=follow_redirects, **kwargs
                 )
-                return self._handle_response(response)
+                return self._handle_response(response, raw=raw)
             except BaseException as cause:
                 error = normalize_network_error(
                     cause,

@@ -673,6 +673,34 @@ async def valid_async_webmcp_requests(client: AsyncHyperbrowser) -> None:
     await client.sessions.webmcp.cancel("session", handle.invocation_id)
 
 
+def valid_video_recording_requests(client: Hyperbrowser) -> None:
+    from hyperbrowser.models import (
+        AddVideoRecordingMarkerParams,
+        StartVideoRecordingParams,
+    )
+
+    recordings = client.sessions.video_recordings
+    recordings.start("session")
+    recordings.start("session", {"name": "checkout", "frame_rate": 5})
+    recording = recordings.start(
+        "session",
+        StartVideoRecordingParams(max_duration_seconds=60, mark_agent_steps=False),
+    )
+    recordings.add_marker("session", recording.id, {"name": "Paid"})
+    recordings.add_marker(
+        "session", recording.id, AddVideoRecordingMarkerParams(name="Paid")
+    )
+    file: bytes = recordings.download("session", recording.id)
+    print(len(file))
+
+
+async def valid_async_video_recording_requests(client: AsyncHyperbrowser) -> None:
+    recordings = client.sessions.video_recordings
+    recording = await recordings.start("session", {"max_duration_seconds": 60})
+    await recordings.add_marker("session", recording.id, {"name": "Paid"})
+    await recordings.wait_until_complete("session", recording.id, timeout_seconds=5)
+
+
 def valid_web_bot_auth_and_proxy_routes_requests(client: Hyperbrowser) -> None:
     from hyperbrowser.models import ProxyRoute, WebBotAuthParams
 

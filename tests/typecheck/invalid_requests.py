@@ -137,6 +137,12 @@ async def invalid_async_webmcp_requests(client: AsyncHyperbrowser) -> None:
     await client.sessions.webmcp.get_result("s", "i", {"waitSeconds": 30})  # M,P
 
 
+def invalid_video_recording_requests(client: Hyperbrowser) -> None:
+    client.sessions.video_recordings.start("s", {"frameRate": 5})  # M,P
+    client.sessions.video_recordings.start("s", {"frame_rate": "5"})  # M,P
+    client.sessions.video_recordings.add_marker("s", "r", {})  # M,P
+
+
 def invalid_web_bot_auth_and_proxy_routes_requests(client: Hyperbrowser) -> None:
     client.sessions.create({"web_bot_auth": {"onlyDomains": ["a.com"]}})  # M,P
     client.sessions.create({"web_bot_auth": "yes"})  # M,P

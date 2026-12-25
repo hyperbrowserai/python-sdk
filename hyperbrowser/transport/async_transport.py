@@ -46,9 +46,13 @@ class AsyncTransport(TransportStrategy):
             except Exception:
                 pass
 
-    async def _handle_response(self, response: httpx.Response) -> APIResponse:
+    async def _handle_response(
+        self, response: httpx.Response, *, raw: bool = False
+    ) -> APIResponse:
         try:
             response.raise_for_status()
+            if raw:
+                return APIResponse(response.content)
             try:
                 if not response.content:
                     return APIResponse.from_status(response.status_code)
@@ -124,7 +128,9 @@ class AsyncTransport(TransportStrategy):
         follow_redirects: bool = False,
         *,
         timeout: Optional[float] = None,
+        raw: bool = False,
     ) -> APIResponse:
+        """With ``raw``, the response's data is its body as bytes, not parsed JSON."""
         if params:
             params = {k: v for k, v in params.items() if v is not None}
         kwargs = {}
@@ -136,7 +142,7 @@ class AsyncTransport(TransportStrategy):
                 response = await self.client.get(
                     url, params=params, follow_redirects=follow_redirects, **kwargs
                 )
-                return await self._handle_response(response)
+                return await self._handle_response(response, raw=raw)
             except BaseException as cause:
                 error = normalize_network_error(
                     cause,

@@ -234,7 +234,23 @@ class SessionEventLogListParams(TypedDict, total=False):
     types: Optional[List[SessionEventLogType]]
 
 
+class StartVideoRecordingParams(TypedDict, total=False):
+    """How to record part of a session."""
+
+    name: Optional[str]
+    frame_rate: Optional[int]
+    max_duration_seconds: Optional[int]
+    mark_agent_steps: Optional[bool]
+
+
+class AddVideoRecordingMarkerParams(TypedDict, total=False):
+    """A name for this moment of a running recording."""
+
+    name: Required[str]
+
+
 __all__ = [
+    "AddVideoRecordingMarkerParams",
     "SessionCredentialInput",
     "SessionCredentialOnePassword",
     "SessionCredentialSecret",
@@ -255,6 +271,7 @@ __all__ = [
     "SessionListParams",
     "SessionStatus",
     "StartSessionFromSnapshotParams",
+    "StartVideoRecordingParams",
     "UpdateSessionProfileParams",
     "UpdateSessionProxyLocationParams",
     "UpdateSessionProxyParams",
