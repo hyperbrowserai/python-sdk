@@ -27,6 +27,10 @@ CaptchaEvaluationType = Literal[
     "amazon",
 ]
 CaptchaEvaluationTarget = CaptchaEvaluationType
+VideoRecordingStatus = Literal["recording", "processing", "completed", "failed"]
+VideoRecordingStopReason = Literal[
+    "requested", "max_duration", "session_ended", "session_paused", "error"
+]
 
 
 class BasicResponse(BaseModel):
@@ -342,6 +346,9 @@ class SessionDetail(Session):
     )
     # The vaults attached at creation, by reference.
     vaults: Optional[List[SessionVault]] = Field(default=None, alias="vaults")
+    # Names the whole-session video in sessions.video_recordings, so markers
+    # can be added to it. None when the session records none.
+    video_recording_id: Optional[str] = Field(default=None, alias="videoRecordingId")
 
 
 class SessionGetParams(BaseModel):
@@ -866,3 +873,95 @@ class SessionEventLogListResponse(BaseModel):
     total_count: int = Field(alias="totalCount")
     page: int = Field(alias="page")
     per_page: int = Field(alias="perPage")
+
+
+class StartVideoRecordingParams(BaseModel):
+    """
+    How to record part of a session.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    name: Optional[str] = Field(default=None, serialization_alias="name")
+    frame_rate: Optional[int] = Field(default=None, serialization_alias="frameRate")
+    max_duration_seconds: Optional[int] = Field(
+        default=None, serialization_alias="maxDurationSeconds"
+    )
+    mark_agent_steps: Optional[bool] = Field(
+        default=None, serialization_alias="markAgentSteps"
+    )
+
+
+class AddVideoRecordingMarkerParams(BaseModel):
+    """
+    A name for this moment of a running recording.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    name: str = Field(serialization_alias="name")
+
+
+class VideoRecordingMarker(BaseModel):
+    """
+    A named moment in a recording. `offset_ms` is its position in the video.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    id: str = Field(alias="id")
+    name: str = Field(alias="name")
+    offset_ms: int = Field(alias="offsetMs")
+    created_at: datetime = Field(alias="createdAt")
+
+
+class VideoRecording(BaseModel):
+    """
+    A video of the whole session (scope "session"), or of a part of it that was
+    started during the session (scope "on_demand").
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    id: str = Field(alias="id")
+    session_id: str = Field(alias="sessionId")
+    name: Optional[str] = Field(default=None, alias="name")
+    scope: Literal["on_demand", "session"] = Field(alias="scope")
+    status: VideoRecordingStatus = Field(alias="status")
+    frame_rate: int = Field(alias="frameRate")
+    max_duration_seconds: Optional[int] = Field(
+        default=None, alias="maxDurationSeconds"
+    )
+    started_at: Optional[datetime] = Field(default=None, alias="startedAt")
+    stopped_at: Optional[datetime] = Field(default=None, alias="stoppedAt")
+    stop_reason: Optional[VideoRecordingStopReason] = Field(
+        default=None, alias="stopReason"
+    )
+    duration_ms: Optional[int] = Field(default=None, alias="durationMs")
+    size_bytes: Optional[int] = Field(default=None, alias="sizeBytes")
+    # A temporary link to the MP4, once completed.
+    recording_url: Optional[str] = Field(default=None, alias="recordingUrl")
+    error: Optional[str] = Field(default=None, alias="error")
+    error_code: Optional[str] = Field(default=None, alias="errorCode")
+    # In the order they appear in the video.
+    markers: List[VideoRecordingMarker] = Field(alias="markers")
+
+
+class ListVideoRecordingsResponse(BaseModel):
+    """
+    A session's recordings, newest first.
+    """
+
+    model_config = ConfigDict(
+        populate_by_alias=True,
+    )
+
+    recordings: List[VideoRecording] = Field(alias="recordings")

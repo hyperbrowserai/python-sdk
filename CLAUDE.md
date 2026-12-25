@@ -41,6 +41,7 @@ Both clients expose identical APIs through manager classes that handle specific 
 
 ```
 client.sessions     # Browser session management
+client.sessions.video_recordings # On-demand recordings and markers
 client.scrape       # Web scraping jobs
 client.scrape.batch # Batch web scraping jobs
 client.crawl        # Website crawling jobs

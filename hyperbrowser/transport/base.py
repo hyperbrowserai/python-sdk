@@ -62,6 +62,7 @@ class TransportStrategy(ABC):
         follow_redirects: bool = False,
         *,
         timeout: Optional[float] = None,
+        raw: bool = False,
     ) -> APIResponse:
         pass
 

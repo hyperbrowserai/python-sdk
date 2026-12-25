@@ -147,6 +147,7 @@ from .scrape import (
     StorageStateOptions,
 )
 from .session import (
+    AddVideoRecordingMarkerParams,
     BrowserDevice,
     BrowserMemorySize,
     CaptchaEvaluationParams,
@@ -166,6 +167,7 @@ from .session import (
     SessionListParams,
     SessionStatus,
     StartSessionFromSnapshotParams,
+    StartVideoRecordingParams,
     WebBotAuthParams,
     ProxyRoute,
     UpdateSessionProfileParams,
@@ -376,6 +378,8 @@ __all__ = [
     "SessionListParams",
     "SessionStatus",
     "StartSessionFromSnapshotParams",
+    "StartVideoRecordingParams",
+    "AddVideoRecordingMarkerParams",
     "WebBotAuthParams",
     "ProxyRoute",
     "UpdateSessionProfileParams",

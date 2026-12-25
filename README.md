@@ -68,6 +68,30 @@ Pydantic request/response models in `hyperbrowser.models`.
 See the [WebMCP guide](https://hyperbrowser.ai/docs/sessions/webmcp) for complete
 examples, cancellation behavior, human submission, and limits.
 
+## Record part of a session
+
+Start and stop recordings while a session runs, and mark the moments that matter:
+
+```python
+recording = client.sessions.video_recordings.start(session.id, {"name": "checkout"})
+# Drive the browser, then name this moment.
+client.sessions.video_recordings.add_marker(
+    session.id, recording.id, {"name": "Payment submitted"}
+)
+client.sessions.video_recordings.stop(session.id, recording.id)
+
+saved = client.sessions.video_recordings.wait_until_complete(session.id, recording.id)
+if saved.status == "completed":
+    with open("checkout.mp4", "wb") as file:
+        file.write(client.sessions.video_recordings.download(session.id, saved.id))
+```
+
+A recording also stops and saves by itself after `max_duration_seconds` and when the
+session ends. Two can run at once. To mark the video of the whole session, pass
+`session.video_recording_id` instead. `AsyncHyperbrowser` has the same methods.
+
+See the [recordings guide](https://hyperbrowser.ai/docs/sessions/recordings).
+
 ## Web Bot Auth
 
 A session can sign its requests with Web Bot Auth so websites can verify that they

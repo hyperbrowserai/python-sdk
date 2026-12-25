@@ -1,6 +1,7 @@
 import warnings
 
 from .session_credentials import SessionCredentialsManager
+from .session_video_recordings import SessionVideoRecordingsManager
 from .webmcp import WebMCPManager
 from collections.abc import Mapping
 from typing import IO, List, Optional, Union, overload
@@ -75,6 +76,7 @@ class SessionManager:
         self.event_logs = SessionEventLogsManager(client)
         self.webmcp = WebMCPManager(client)
         self.credentials = SessionCredentialsManager(client)
+        self.video_recordings = SessionVideoRecordingsManager(client)
 
     def create(
         self,
