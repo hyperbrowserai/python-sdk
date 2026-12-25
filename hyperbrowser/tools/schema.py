@@ -325,7 +325,7 @@ PLAYWRIGHT_EXECUTE_DESCRIPTION = """Run Playwright code in the browser session a
 
 Return what you want to see: the returned value and anything printed with console.log are all you get. Variables do not carry over to the next call, but the browser does: tabs, logins and the current page stay as you left them. Do several steps in one call when you can.
 
-The result is JSON. "success" is false when the code threw or ran out of time, with the reason in "error"; steps before the failure have still happened, so look at the page before trying again. {"error": {"code": "outcome_unknown"}} means the code may or may not have run: check the page first."""
+The result is JSON. "success" is false when the code threw or ran out of time, with the reason in "error". If "ran" is true, steps before the failure have still happened, so look at the page before trying again; if it is false, the code never started. {"error": {"code": "outcome_unknown"}} means the code may or may not have run: check the page first."""
 
 PLAYWRIGHT_EXECUTE_SCHEMA = {
     "type": "object",

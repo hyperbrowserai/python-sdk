@@ -661,10 +661,8 @@ def valid_webmcp_requests(client: Hyperbrowser) -> None:
 def valid_session_code_requests(client: Hyperbrowser) -> None:
     from hyperbrowser.models import PlaywrightExecuteParams, ReplExecuteParams
 
-    client.sessions.playwright.execute("s", {"code": "1", "executor": "a"})
+    client.sessions.playwright.execute("s", {"code": "1", "target_id": "t"})
     client.sessions.playwright.execute("s", PlaywrightExecuteParams(code="1"))
-    client.sessions.playwright.list_executors("s").executors[0].name
-    client.sessions.playwright.delete_executor("s", "a")
     client.sessions.repl.execute("s", {"code": "1", "reset": True})
     client.sessions.repl.execute("s", ReplExecuteParams(code="1", timeout_seconds=5))
     client.sessions.repl.reset("s")

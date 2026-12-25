@@ -12,17 +12,18 @@ from hyperbrowser.tools import PlaywrightExecuteTool
 
 EXECUTED = {
     "success": True,
+    "ran": True,
     "result": {"snake_key": 1, "camelKey": None},
     "stdout": "",
     "stderr": "",
     "error": None,
     "tab": {"targetId": "t", "url": "https://a.test/", "created": True},
-    "executor": "a",
     "durationMs": 7,
     "truncated": False,
 }
 EVALUATED = {
     "success": False,
+    "ran": True,
     "replId": "r1",
     "content": [
         {"type": "text", "channel": "write", "text": "hi"},
@@ -77,8 +78,8 @@ def respond(outcomes, payload, status=200):
 def test_playwright_execute(sdk):
     client, call, calls, outcomes = sdk
     for params in [
-        {"code": "return 1", "executor": "a", "timeout_seconds": 120},
-        PlaywrightExecuteParams(code="return 1", executor="a", timeout_seconds=120),
+        {"code": "return 1", "timeout_seconds": 120},
+        PlaywrightExecuteParams(code="return 1", timeout_seconds=120),
     ]:
         respond(outcomes, EXECUTED)
         result = call(client.sessions.playwright.execute, "s/1", params)
@@ -89,7 +90,6 @@ def test_playwright_execute(sdk):
         assert request.url.raw_path.decode() == "/api/session/s%2F1/playwright/execute"
         assert json.loads(request.content) == {
             "code": "return 1",
-            "executor": "a",
             "timeoutSeconds": 120,
         }
         assert request.extensions["timeout"]["read"] == 155
@@ -104,7 +104,7 @@ def test_repl(sdk):
         {"code": "1", "reset": True, "target_id": "t"},
     )
     # Code that raises does not raise here.
-    assert (result.success, result.error.message) == (False, "no")
+    assert (result.success, result.ran, result.error.message) == (False, True, "no")
     assert (result.repl_id, result.repl_terminated) == ("r1", True)
     assert result.tab.target_id == "t"
     assert [item.type for item in result.content] == ["text", "image"]
@@ -180,29 +180,6 @@ def test_a_request_that_did_not_run_keeps_its_error(sdk):
         assert failure.value.code == code
 
 
-def test_executors(sdk):
-    client, call, calls, outcomes = sdk
-    respond(
-        outcomes,
-        {
-            "executors": [
-                {
-                    "name": "default",
-                    "state": "idle",
-                    "createdAt": "2026-12-25T00:00:00Z",
-                }
-            ],
-            "playwrightVersion": "1.63.0",
-        },
-    )
-    listed = call(client.sessions.playwright.list_executors, "s")
-    assert listed.executors[0].created_at.year == 2026
-    outcomes.append(httpx.Response(204))
-    assert call(client.sessions.playwright.delete_executor, "s", "a/b") is None
-    assert calls[-1].method == "DELETE"
-    assert calls[-1].url.raw_path.endswith(b"/playwright/executors/a%2Fb")
-
-
 @pytest.mark.parametrize(
     "params",
     [
@@ -217,8 +194,6 @@ def test_wrong_requests_are_refused(params):
     for model in (PlaywrightExecuteParams, ReplExecuteParams):
         with pytest.raises(ValidationError):
             model(**params)
-    with pytest.raises(ValidationError):
-        PlaywrightExecuteParams(code="1", executor="a b")
 
 
 def test_tool(sdk):
@@ -254,10 +229,9 @@ def test_tool(sdk):
     ]:
         assert run(params)["error"]["code"] == "invalid_request"
     assert len(calls) == sent
-    # The application picks the executor, not the model.
     respond(outcomes, EXECUTED)
-    run({"code": "1", "executor": "other"})
-    assert "executor" not in json.loads(calls[-1].content)
+    run({"code": "1", "other": "x"})
+    assert "other" not in json.loads(calls[-1].content)
     assert (
         PlaywrightExecuteTool.openai_tool_definition["function"]["parameters"]
         is PlaywrightExecuteTool.anthropic_tool_definition["input_schema"]

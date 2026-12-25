@@ -1,6 +1,5 @@
 """Requests and responses for code run next to a session's browser."""
 
-from datetime import datetime
 from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,14 +9,11 @@ class PlaywrightExecuteParams(BaseModel):
     """
     code: JavaScript or TypeScript run as the body of an async function.
     ``page``, ``context`` and ``browser`` are Playwright objects for the
-    session's browser, and what it returns becomes ``result``.
+    session's browser, and what it returns becomes ``result``. Calls
+    run one after another.
 
-    executor: Executors run at the same time, each with a tab of its own. Calls
-    to one executor run one after another. The default one uses the tab
-    in front.
-
-    target_id: Tab the default executor runs in. Needed when several tabs are
-    open and it is not certain which one is in front, which is an error that
+    target_id: Tab to run in, by default the one in front. Needed when several
+    tabs are open and it is not certain which one that is, which is an error that
     lists them. While your own Playwright is connected and several tabs are
     open, that is every call.
     """
@@ -25,7 +21,6 @@ class PlaywrightExecuteParams(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     code: str = Field(min_length=1)
-    executor: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     target_id: Optional[str] = Field(default=None, serialization_alias="targetId")
     timeout_seconds: int = Field(
         default=60, ge=1, le=120, strict=True, serialization_alias="timeoutSeconds"
@@ -64,7 +59,10 @@ class SessionCodeError(BaseModel):
 
 
 class PlaywrightExecuteTab(BaseModel):
-    """Where the code ran. url is from when it ended; created, whether it opened the tab."""
+    """
+    Where the code ran. url is from when it ended, or empty if it could not be
+    read; created, whether it opened the tab.
+    """
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -74,36 +72,22 @@ class PlaywrightExecuteTab(BaseModel):
 
 
 class PlaywrightExecuteResponse(BaseModel):
-    """success is False when the code threw or ran out of time."""
+    """success is False when the code threw or ran out of time.
+
+    ran is whether it started. If not, nothing happened and a retry is safe.
+    """
 
     model_config = ConfigDict(populate_by_name=True)
 
     success: bool
+    ran: bool
     result: Any = None
     stdout: str = ""
     stderr: str = ""
     error: Optional[SessionCodeError] = None
     tab: Optional[PlaywrightExecuteTab] = None
-    executor: str
     duration_ms: int = Field(alias="durationMs")
     truncated: bool = False
-
-
-class PlaywrightExecutor(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    name: str
-    state: str
-    target_id: Optional[str] = Field(default=None, alias="targetId")
-    created_at: Optional[datetime] = Field(default=None, alias="createdAt")
-    last_used_at: Optional[datetime] = Field(default=None, alias="lastUsedAt")
-
-
-class PlaywrightExecutorsResponse(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    executors: List[PlaywrightExecutor]
-    playwright_version: str = Field(alias="playwrightVersion")
 
 
 class ReplContent(BaseModel):
@@ -121,6 +105,7 @@ class ReplContent(BaseModel):
 class ReplExecuteResponse(BaseModel):
     """success is False when the code threw or ran out of time.
 
+    ran is whether it started. If not, nothing happened and a retry is safe.
     repl_id changes when the REPL was replaced, which loses its variables.
     repl_terminated says this call ended it; the next call starts a fresh one.
     """
@@ -128,6 +113,7 @@ class ReplExecuteResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     success: bool
+    ran: bool
     repl_id: str = Field(alias="replId")
     content: List[ReplContent]
     content_truncated: bool = Field(default=False, alias="contentTruncated")

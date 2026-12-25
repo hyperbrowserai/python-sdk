@@ -7,7 +7,6 @@ from hyperbrowser.exceptions import HyperbrowserError
 from hyperbrowser.models.session_code import (
     PlaywrightExecuteParams,
     PlaywrightExecuteResponse,
-    PlaywrightExecutorsResponse,
     ReplExecuteParams,
     ReplExecuteResponse,
 )
@@ -19,7 +18,6 @@ from hyperbrowser.types.session_code import (
 # On top of the code's own timeout, so the API and not the client decides when
 # an outcome is unknown.
 TIMEOUT_OVERHEAD_SECONDS = 35
-CONTROL_TIMEOUT_SECONDS = 40
 
 
 class SessionPlaywrightManager:
@@ -27,11 +25,6 @@ class SessionPlaywrightManager:
 
     def __init__(self, client):
         self._client = client
-
-    def _url(self, session_id: str, suffix: str) -> str:
-        return self._client._build_url(
-            f"/session/{quote(session_id, safe='')}/playwright{suffix}"
-        )
 
     def execute(
         self,
@@ -47,7 +40,9 @@ class SessionPlaywrightManager:
         request = coerce_request(params, PlaywrightExecuteParams)
         try:
             response = self._client.transport.post(
-                self._url(session_id, "/execute"),
+                self._client._build_url(
+                    f"/session/{quote(session_id, safe='')}/playwright/execute"
+                ),
                 data=dump_request(request, PlaywrightExecuteParams),
                 timeout=max(
                     self._client.timeout,
@@ -57,21 +52,6 @@ class SessionPlaywrightManager:
         except HyperbrowserError as error:
             raise_code_error(error)
         return parse_code_response(PlaywrightExecuteResponse, response.data)
-
-    def list_executors(self, session_id: str) -> PlaywrightExecutorsResponse:
-        """List the session's executors."""
-        response = self._client.transport.get(
-            self._url(session_id, "/executors"),
-            timeout=max(self._client.timeout, CONTROL_TIMEOUT_SECONDS),
-        )
-        return PlaywrightExecutorsResponse(**response.data)
-
-    def delete_executor(self, session_id: str, name: str) -> None:
-        """Stop an executor, along with code it is running, and close its tab."""
-        self._client.transport.delete(
-            self._url(session_id, f"/executors/{quote(name, safe='')}"),
-            timeout=max(self._client.timeout, CONTROL_TIMEOUT_SECONDS),
-        )
 
 
 class SessionReplManager:
