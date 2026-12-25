@@ -199,8 +199,7 @@ class CreateCollectionLinkParams(SecretBaseModel):
     """A new collection link.
 
     ``allowed_origins`` are where the values may be filled, needed when the
-    vault doesn't have one of the entries yet, on sites your team is approved
-    for.
+    vault doesn't have one of the entries yet.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
