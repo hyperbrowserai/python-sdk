@@ -179,7 +179,102 @@ class VaultReference(SecretBaseModel):
         return value
 
 
+# The input a collection link's page shows; "totp" takes an authenticator
+# setup key.
+CollectionFieldType = Literal["text", "email", "password", "totp"]
+
+
+class CollectionFieldParams(SecretBaseModel):
+    """One input on a collection link's page, stored as the vault entry it
+    names. ``required`` defaults to true; at least one field must be."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    entry: str
+    type: CollectionFieldType
+    label: Optional[str] = None
+    required: Optional[bool] = None
+
+
+class CreateCollectionLinkParams(SecretBaseModel):
+    """A new collection link.
+
+    ``allowed_origins`` are where the values may be filled, needed when the
+    vault doesn't have one of the entries yet. ``success_url`` and
+    ``error_url`` must be on one of your team's redirect origins.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    fields: List[CollectionFieldParams]
+    allowed_origins: Optional[List[str]] = Field(
+        default=None, serialization_alias="allowedOrigins"
+    )
+    site_name: Optional[str] = Field(default=None, serialization_alias="siteName")
+    expires_in_seconds: Optional[int] = Field(
+        default=None, serialization_alias="expiresInSeconds"
+    )
+    success_url: Optional[str] = Field(default=None, serialization_alias="successUrl")
+    error_url: Optional[str] = Field(default=None, serialization_alias="errorUrl")
+
+
+class CollectionLinkListParams(SecretBaseModel):
+    page: Optional[int] = Field(default=None, ge=1)
+    limit: Optional[int] = Field(default=None, ge=1, le=100)
+
+
+class CollectionLinkField(SecretBaseModel):
+    entry: str
+    # One of CollectionFieldType; kept as str so types added later still parse.
+    type: str
+    label: Optional[str] = None
+    required: bool = True
+    allowed_origins: List[str] = Field(default_factory=list, alias="allowedOrigins")
+
+
+class CollectionLink(SecretBaseModel):
+    """A hosted page where your user types a login into one of your vaults.
+    It never has the values."""
+
+    id: str
+    vault_id: str = Field(alias="vaultId")
+    # "pending", "completed", "expired" or "revoked".
+    status: str
+    site_name: Optional[str] = Field(default=None, alias="siteName")
+    fields: List[CollectionLinkField] = Field(default_factory=list)
+    success_url: Optional[str] = Field(default=None, alias="successUrl")
+    error_url: Optional[str] = Field(default=None, alias="errorUrl")
+    expires_at: Optional[datetime] = Field(default=None, alias="expiresAt")
+    completed_at: Optional[datetime] = Field(default=None, alias="completedAt")
+    created_at: Optional[datetime] = Field(default=None, alias="createdAt")
+
+
+class CreatedCollectionLink(CollectionLink):
+    """A new link with its ``url``, which is returned only on creation.
+
+    Anyone who has the URL can submit the form until it's used, so don't log
+    it or give it to an LLM; ``repr()`` leaves it out.
+    """
+
+    url: str = Field(repr=False)
+
+
+class CollectionLinkListResponse(SecretBaseModel):
+    collection_links: List[CollectionLink] = Field(alias="collectionLinks")
+    total_count: Optional[int] = Field(default=None, alias="totalCount")
+    page: Optional[int] = None
+    per_page: Optional[int] = Field(default=None, alias="perPage")
+
+
 __all__ = [
+    "CollectionFieldParams",
+    "CollectionFieldType",
+    "CollectionLink",
+    "CollectionLinkField",
+    "CollectionLinkListParams",
+    "CollectionLinkListResponse",
+    "CreateCollectionLinkParams",
+    "CreatedCollectionLink",
     "CreateVaultParams",
     "StoredEntry",
     "UpdateVaultParams",

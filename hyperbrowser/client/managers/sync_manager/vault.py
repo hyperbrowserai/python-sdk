@@ -27,6 +27,7 @@ from ....vaults_common import (
     update_vault_body,
     vault_not_found_error,
 )
+from .collection_link import CollectionLinkManager
 from .secret import SecretManager
 
 
@@ -46,6 +47,7 @@ class VaultManager:
         self._client = client
         # Vault routes share the secrets routes' errors and retries.
         self._control = SecretManager(client)
+        self.collection_links = CollectionLinkManager(self._control, self._resolve_id)
 
     def list(
         self,
@@ -137,3 +139,6 @@ class VaultManager:
             if item.name == key:
                 return item, item.id
         raise vault_not_found_error(key)
+
+    def _resolve_id(self, key: str) -> str:
+        return (self._resolve(key))[1]
