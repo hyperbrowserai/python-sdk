@@ -681,7 +681,7 @@ def valid_video_recording_requests(client: Hyperbrowser) -> None:
 
     recordings = client.sessions.video_recordings
     recordings.start("session")
-    recordings.start("session", {"name": "checkout", "frame_rate": 5})
+    recordings.start("session", {"name": "checkout", "record_audio": True})
     recording = recordings.start(
         "session",
         StartVideoRecordingParams(max_duration_seconds=60, mark_agent_steps=False),
