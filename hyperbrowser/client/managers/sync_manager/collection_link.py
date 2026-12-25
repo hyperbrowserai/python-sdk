@@ -85,7 +85,8 @@ class CollectionLinkManager:
         login was stored, and otherwise ``"expired"`` or ``"revoked"``.
         ``timeout`` and ``poll_interval`` are in seconds. Without a timeout
         this waits as long as the link lasts; with one, it raises a
-        ``HyperbrowserError`` with the code ``wait_timeout``.
+        ``HyperbrowserError`` with the code ``wait_timeout`` once a check
+        already in progress has finished.
         """
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
