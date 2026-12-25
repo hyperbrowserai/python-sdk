@@ -576,16 +576,17 @@ class CreateSessionParams(BaseModel):
     {"DefaultPopupsSetting": 1}. Policies that are not accepted fail with status
     400 and the code CHROME_POLICY_NOT_ALLOWED. Must be enabled for your team;
     only applies when creating a session, and cannot be combined with
-    start_from_snapshot.
+    start_from_snapshot or use_ultra_stealth.
     """
     timezone: Optional[str] = None
     """The time zone pages see, as an IANA name such as Europe/Berlin. Defaults to
     the proxy's location, else the session's region. Must be enabled for your
-    team; only applies when creating a session.
+    team; only applies when creating a session, and cannot be combined with
+    use_ultra_stealth.
     """
     locale: Optional[str] = None
-    """The browser's language, such as de or de-DE: sets navigator.languages and
-    the Accept-Language header. Defaults to English. Must be enabled for your
+    """The browser's language: sets navigator.languages and the Accept-Language
+    header. Only en-US, the default, is accepted for now. Must be enabled for your
     team; only applies when creating a session, and cannot be combined with
     use_ultra_stealth.
     """

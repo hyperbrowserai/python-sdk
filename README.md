@@ -90,7 +90,6 @@ personal data in tags. These options only apply to `client.sessions.create`.
 
 ```python
 session = client.sessions.create({
-    "locale": "de-DE",
     "timezone": "Europe/Berlin",
     "chrome_policy": {
         "DefaultPopupsSetting": 1,

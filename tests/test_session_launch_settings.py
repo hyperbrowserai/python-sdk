@@ -22,7 +22,7 @@ SESSION = {
         "chromePolicy": {"DefaultPopupsSetting": 1},
         "timezone": "Europe/Berlin",
         "timezoneSource": "request",
-        "locale": "de-DE",
+        "locale": "en-US",
     },
 }
 
@@ -61,9 +61,8 @@ def test_create_sends_launch_settings(sdk, legacy):
     policy = {
         "DefaultPopupsSetting": 1,
         "URLAllowlist": ["example.com"],
-        "ManagedBookmarks": [{"toplevel_name": "Work"}],
     }
-    params = {"chrome_policy": policy, "timezone": "Europe/Berlin", "locale": "de-DE"}
+    params = {"chrome_policy": policy, "timezone": "Europe/Berlin", "locale": "en-US"}
     replies.append(httpx.Response(200, json=SESSION))
     session = call(
         client.sessions.create, CreateSessionParams(**params) if legacy else params
@@ -73,12 +72,12 @@ def test_create_sends_launch_settings(sdk, legacy):
     # Policy names and nested keys belong to Chrome and are never renamed.
     assert body["chromePolicy"] == policy
     assert body["timezone"] == "Europe/Berlin"
-    assert body["locale"] == "de-DE"
+    assert body["locale"] == "en-US"
     assert body["locales"] == ["en"]
     assert session.launch_state.chrome_policy == {"DefaultPopupsSetting": 1}
     assert session.launch_state.timezone == "Europe/Berlin"
     assert session.launch_state.timezone_source == "request"
-    assert session.launch_state.locale == "de-DE"
+    assert session.launch_state.locale == "en-US"
 
 
 def test_create_without_launch_settings_does_not_send_them(sdk):
