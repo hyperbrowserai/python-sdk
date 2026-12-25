@@ -26,14 +26,14 @@ def clean_environment(monkeypatch):
 @pytest.fixture
 def api(monkeypatch):
     """Answers both clients, and records what they sent."""
-    api = SimpleNamespace(calls=[], refusal=None)
+    api = SimpleNamespace(calls=[], refusal=None, status=200)
 
     def handle(request: httpx.Request) -> httpx.Response:
         api.calls.append(request)
         if request.url.host == "github.test":
             return httpx.Response(200, json={"value": "github-token"})
         if request.url.path != "/api/workload-identity/token":
-            return httpx.Response(200, json={})
+            return httpx.Response(api.status, json={})
         if api.refusal:
             return api.refusal
         token = f"hbwl_{len(api.exchanges())}"
@@ -133,6 +133,16 @@ def test_reports_a_refusal_and_tries_again_next_time(api, call):
     api.refusal = None
     send()
     assert api.last_key().startswith("hbwl_")
+
+
+def test_signs_in_again_after_the_api_rejects_the_token(api, call):
+    send = call(workload_identity_rule_id="r", get_identity_token=lambda: "t")
+    api.status = 401
+    with pytest.raises(HyperbrowserError):
+        send()
+    api.status = 200
+    send()
+    assert api.last_key() == "hbwl_2"
 
 
 def test_says_how_to_provide_an_identity_token(api, call):

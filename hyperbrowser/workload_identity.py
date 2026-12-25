@@ -62,7 +62,10 @@ class WorkloadIdentityAuth(httpx.Auth):
             self._store(response)
 
         request.headers["x-api-key"] = self._access_token
-        yield request
+        response = yield request
+        if response.status_code == 401:
+            # The next request signs in again.
+            self._refresh_at = 0.0
 
     def _store(self, response: httpx.Response) -> None:
         try:
