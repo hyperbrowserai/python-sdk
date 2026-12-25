@@ -15,6 +15,7 @@ from .managers.sync_manager.vault import VaultManager
 from .managers.sync_manager.scrape import ScrapeManager
 from .managers.sync_manager.session import SessionManager
 from .managers.sync_manager.team import TeamManager
+from .managers.sync_manager.telemetry import TelemetryManager
 from .managers.sync_manager.computer_action import ComputerActionManager
 from .managers.sync_manager.volume import VolumeManager
 
@@ -53,6 +54,7 @@ class Hyperbrowser(HyperbrowserBase):
         self.volumes = VolumeManager(self)
         self.secrets = SecretManager(self)
         self.vaults = VaultManager(self)
+        self.telemetry = TelemetryManager(self)
 
     def close(self) -> None:
         self.transport.close()

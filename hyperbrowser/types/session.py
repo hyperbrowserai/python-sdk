@@ -157,9 +157,25 @@ SessionCredentialInput: TypeAlias = Union[
 ]
 
 
+class SessionOtlpExportParams(TypedDict, total=False):
+    """``enabled=False`` keeps a session out of the team's OpenTelemetry export."""
+
+    enabled: Optional[bool]
+
+
+class SessionTraceContext(TypedDict, total=False):
+    """The W3C trace context a session's exported spans become children of."""
+
+    traceparent: Required[str]
+    tracestate: Optional[str]
+
+
 class CreateSessionParams(TypedDict, total=False):
     """Configuration for creating a browser session."""
 
+    telemetry_stream: Optional[bool]
+    otlp_export: Optional[SessionOtlpExportParams]
+    trace_context: Optional[SessionTraceContext]
     enable_web_mcp: Optional[bool]
     web_bot_auth: Optional[Union[bool, WebBotAuthParams]]
     proxy_routes: Optional[List[ProxyRoute]]
@@ -261,4 +277,6 @@ __all__ = [
     "UpdateSessionScreenParams",
     "UpdateSessionSolveCaptchasParams",
     "WebBotAuthParams",
+    "SessionOtlpExportParams",
+    "SessionTraceContext",
 ]

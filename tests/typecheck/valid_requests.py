@@ -1095,3 +1095,38 @@ async def valid_async_customer_protected_requests(client: AsyncHyperbrowser) -> 
     await client.secrets.rewrap("db-pass", from_key=kms, to_key=kms)
     sandbox = await client.sandboxes.get("sandbox_123")
     await sandbox.processes.start("node app.js", secrets={"DB_PASS": reference})
+
+
+def valid_telemetry_requests(client: Hyperbrowser) -> None:
+    from hyperbrowser.models import SessionTelemetryStreamParams
+
+    client.sessions.create(
+        {
+            "telemetry_stream": True,
+            "otlp_export": {"enabled": False},
+            "trace_context": {"traceparent": "00-trace-span-01"},
+        }
+    )
+    for item in client.sessions.telemetry.stream(
+        "session", {"types": ["console_error"], "replay": "all"}
+    ):
+        print(item.seq, item.event.data["text"])
+    client.sessions.telemetry.stream(
+        "session", SessionTelemetryStreamParams(last_event_id=4)
+    )
+    client.sessions.telemetry.list("session", {"after_seq": 4, "order": "asc"})
+    client.sessions.console_logs.list("session", {"log_levels": ["error"]})
+    client.sessions.network_calls.list("session", {"status_codes": ["5xx"]})
+    client.telemetry.destination.set({"endpoint": "https://otel.example.com"})
+    client.telemetry.destination.test().results
+
+
+async def valid_async_telemetry_requests(client: AsyncHyperbrowser) -> None:
+    async for item in client.sessions.telemetry.stream(
+        "session", {"categories": ["captcha"]}
+    ):
+        print(item.event.type)
+    await client.sessions.telemetry.list("session")
+    await client.sessions.console_logs.list("session")
+    await client.sessions.network_calls.list("session", {"methods": ["GET"]})
+    await client.telemetry.destination.get()

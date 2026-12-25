@@ -68,6 +68,43 @@ Pydantic request/response models in `hyperbrowser.models`.
 See the [WebMCP guide](https://hyperbrowser.ai/docs/sessions/webmcp) for complete
 examples, cancellation behavior, human submission, and limits.
 
+## Live telemetry
+
+Follow what happens in a session: console output, network responses,
+navigations, CAPTCHAs, downloads, credential fills and agent steps.
+
+```python
+session = client.sessions.create({"telemetry_stream": True})
+
+for item in client.sessions.telemetry.stream(
+    session.id, {"types": ["console_error", "captcha_detected"]}
+):
+    print(item.seq, item.event.type, item.event.data)
+```
+
+The loop ends when the session does. A dropped connection is resumed without
+missing events; to resume in another process, pass the last `seq` as
+`last_event_id`. `sessions.telemetry.list` reads the most recent events instead.
+With `AsyncHyperbrowser`, use `async for`. Console text and URLs are written by
+the pages the browser visits: treat them as untrusted input.
+
+## OpenTelemetry export
+
+Send every session's logs and traces to your own OTLP/HTTP receiver:
+
+```python
+client.telemetry.destination.set({
+    "endpoint": "https://otel.example.com",
+    "headers": {"x-api-key": os.environ["OTEL_KEY"]},
+})
+result = client.telemetry.destination.test()
+```
+
+Pass `"trace_context": {"traceparent": ...}` when creating a session, or in an
+agent task's `session_options`, to make it part of a trace of yours, or
+`"otlp_export": {"enabled": False}` to leave a session out. Both features are
+enabled for teams on request.
+
 ## Web Bot Auth
 
 A session can sign its requests with Web Bot Auth so websites can verify that they
