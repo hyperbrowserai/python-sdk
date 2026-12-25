@@ -132,6 +132,12 @@ def invalid_webmcp_requests(client: Hyperbrowser) -> None:
     client.sessions.webmcp.get_result("s", "i", {"wait_seconds": "30"})  # M,P
 
 
+def invalid_session_code_requests(client: Hyperbrowser) -> None:
+    client.sessions.playwright.execute("s", {"executor": "a"})  # M,P
+    client.sessions.playwright.execute("s", {"code": "1", "timeoutSeconds": 5})  # M,P
+    client.sessions.repl.execute("s", {"reset": True})  # M,P
+
+
 async def invalid_async_webmcp_requests(client: AsyncHyperbrowser) -> None:
     await client.sessions.webmcp.invoke("s", {"tool_ref": "t", "timeout_seconds": "60"})  # M,P
     await client.sessions.webmcp.get_result("s", "i", {"waitSeconds": 30})  # M,P

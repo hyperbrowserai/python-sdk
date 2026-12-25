@@ -18,6 +18,7 @@ from .vault import (
     VaultReference,
     VaultUnwrappedEntry,
 )
+from .session_code import PlaywrightExecuteParams, ReplExecuteParams
 from .webmcp import (
     WebMCPInvokeParams,
     WebMCPStartParams,
@@ -237,6 +238,8 @@ __all__ = [
     "VaultListParams",
     "VaultReference",
     "VaultUnwrappedEntry",
+    "PlaywrightExecuteParams",
+    "ReplExecuteParams",
     "WebMCPInvokeParams",
     "WebMCPStartParams",
     "WebMCPResultParams",

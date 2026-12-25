@@ -11,6 +11,8 @@ from hyperbrowser.tools.schema import (
     FILL_CREDENTIAL_SCHEMA,
     OPENAI_CUA_DESCRIPTION,
     OPENAI_CUA_SCHEMA,
+    PLAYWRIGHT_EXECUTE_DESCRIPTION,
+    PLAYWRIGHT_EXECUTE_SCHEMA,
     SCRAPE_SCHEMA,
     SCREENSHOT_SCHEMA,
 )
@@ -104,4 +106,11 @@ FILL_CREDENTIAL_TOOL_ANTHROPIC: ToolParam = {
     "input_schema": FILL_CREDENTIAL_SCHEMA,
     "name": "fill_credential",
     "description": FILL_CREDENTIAL_DESCRIPTION,
+}
+
+
+PLAYWRIGHT_EXECUTE_TOOL_ANTHROPIC: ToolParam = {
+    "input_schema": PLAYWRIGHT_EXECUTE_SCHEMA,
+    "name": "playwright_execute",
+    "description": PLAYWRIGHT_EXECUTE_DESCRIPTION,
 }

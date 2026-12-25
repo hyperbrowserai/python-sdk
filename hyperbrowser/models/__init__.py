@@ -6,6 +6,17 @@ from .credential import (
     FillCredentialParams,
     OnePasswordFillSource,
 )
+from .session_code import (
+    PlaywrightExecuteParams,
+    PlaywrightExecuteResponse,
+    PlaywrightExecuteTab,
+    PlaywrightExecutor,
+    PlaywrightExecutorsResponse,
+    ReplContent,
+    ReplExecuteParams,
+    ReplExecuteResponse,
+    SessionCodeError,
+)
 from .webmcp import (
     WebMCPAnnotations,
     WebMCPFrame,
@@ -542,6 +553,15 @@ __all__ = [
     "CredentialFillOutcome",
     "CredentialFillResult",
     "FillCredentialParams",
+    "PlaywrightExecuteParams",
+    "PlaywrightExecuteResponse",
+    "PlaywrightExecuteTab",
+    "PlaywrightExecutor",
+    "PlaywrightExecutorsResponse",
+    "ReplContent",
+    "ReplExecuteParams",
+    "ReplExecuteResponse",
+    "SessionCodeError",
     "WebMCPAnnotations",
     "WebMCPFrame",
     "WebMCPSource",
