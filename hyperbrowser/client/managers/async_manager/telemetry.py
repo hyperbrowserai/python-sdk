@@ -88,6 +88,8 @@ class SessionTelemetryManager:
                             if envelope is not None:
                                 yield envelope
             except Exception as cause:
+                # An event that can't be parsed would only be sent again.
+                refused = refused or isinstance(cause, ValueError)
                 error = normalize_network_error(
                     cause,
                     "control",

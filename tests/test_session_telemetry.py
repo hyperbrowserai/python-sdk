@@ -222,6 +222,16 @@ def test_stream_reports_a_refusal(sdk):
     assert len(calls) == 4
 
 
+def test_an_event_that_cannot_be_parsed_is_not_retried(sdk):
+    _, _, follow, calls, outcomes = sdk
+    for data in ("{", "{}"):
+        calls.clear()
+        outcomes.append(streamed(f"id: 6\ndata: {data}\n\n"))
+        with pytest.raises(HyperbrowserError):
+            follow({"last_event_id": 5})
+        assert len(calls) == 1
+
+
 def test_stream_gives_up_after_ten_failures_in_a_row(sdk):
     _, _, follow, calls, outcomes = sdk
     outcomes += [streamed(OPENING)]
