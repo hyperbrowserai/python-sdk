@@ -19,6 +19,7 @@ from hyperbrowser.types import (
 # Starting waits for the first frame.
 MIN_REQUEST_TIMEOUT_SECONDS = 30
 MIN_DOWNLOAD_TIMEOUT_SECONDS = 600
+MIN_POLL_TIMEOUT_SECONDS = 1
 
 
 class SessionVideoRecordingsManager:
@@ -137,15 +138,30 @@ class SessionVideoRecordingsManager:
         Returns when its status is "completed" or "failed", so check which.
         Raises HyperbrowserError when timeout_seconds passes first.
         """
+        late = (
+            f"Recording {recording_id} was not saved within {timeout_seconds} seconds"
+        )
+        status = "unknown"
         deadline = time.monotonic() + timeout_seconds
         while True:
-            recording = self.get(session_id, recording_id)
-            if recording.status in ("completed", "failed"):
+            # A slow request must not outlast the wait by its own long timeout.
+            remaining = max(deadline - time.monotonic(), MIN_POLL_TIMEOUT_SECONDS)
+            try:
+                response = self._client.transport.get(
+                    self._recording_url(session_id, recording_id),
+                    timeout=min(self._timeout(), remaining),
+                )
+            except HyperbrowserError as error:
+                if error.retryable and time.monotonic() >= deadline:
+                    raise HyperbrowserError(
+                        f"{late} (status: {status})", original_error=error
+                    ) from error
+                raise
+            recording = VideoRecording(**response.data)
+            status = recording.status
+            if status in ("completed", "failed"):
                 return recording
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise HyperbrowserError(
-                    f"Recording {recording_id} was not saved within "
-                    f"{timeout_seconds} seconds (status: {recording.status})"
-                )
+                raise HyperbrowserError(f"{late} (status: {status})")
             time.sleep(min(poll_interval_seconds, remaining))
