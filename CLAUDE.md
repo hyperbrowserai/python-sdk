@@ -54,6 +54,7 @@ client.team         # Team/credit info
 client.computer_action  # Low-level computer actions
 client.secrets      # Encrypted secrets (secret, totp, op_token)
 client.vaults       # Named sets of stored secrets
+client.audit_logs   # Search the team's audit log
 ```
 
 Each manager lives in `client/managers/sync_manager/` or `client/managers/async_manager/` with identical method signatures.

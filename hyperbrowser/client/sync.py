@@ -5,6 +5,7 @@ from ..transport.sync import SyncTransport
 from .base import HyperbrowserBase
 from .managers.sync_manager.web import WebManager
 from .managers.sync_manager.agents import Agents
+from .managers.sync_manager.audit_log import AuditLogManager
 from .managers.sync_manager.crawl import CrawlManager
 from .managers.sync_manager.extension import ExtensionManager
 from .managers.sync_manager.extract import ExtractManager
@@ -53,6 +54,7 @@ class Hyperbrowser(HyperbrowserBase):
         self.volumes = VolumeManager(self)
         self.secrets = SecretManager(self)
         self.vaults = VaultManager(self)
+        self.audit_logs = AuditLogManager(self)
 
     def close(self) -> None:
         self.transport.close()

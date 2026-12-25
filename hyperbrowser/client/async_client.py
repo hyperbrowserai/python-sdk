@@ -5,6 +5,7 @@ from ..transport.async_transport import AsyncTransport
 from .base import HyperbrowserBase
 from .managers.async_manager.web import WebManager
 from .managers.async_manager.agents import Agents
+from .managers.async_manager.audit_log import AuditLogManager
 from .managers.async_manager.crawl import CrawlManager
 from .managers.async_manager.extension import ExtensionManager
 from .managers.async_manager.extract import ExtractManager
@@ -53,6 +54,7 @@ class AsyncHyperbrowser(HyperbrowserBase):
         self.volumes = VolumeManager(self)
         self.secrets = SecretManager(self)
         self.vaults = VaultManager(self)
+        self.audit_logs = AuditLogManager(self)
 
     async def close(self) -> None:
         await self.transport.close()
