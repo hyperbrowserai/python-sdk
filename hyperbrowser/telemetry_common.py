@@ -63,14 +63,12 @@ class TelemetryStreamState:
         self._reconnect = request.reconnect
         self._connected = False
         self._failures = 0
-        self._started_at = 0.0
-        self._opened = False
+        self._opened_at: Optional[float] = None
         self._progressed = False
 
     def query(self) -> Dict[str, Any]:
         """The parameters of the next connection."""
-        self._started_at = time.monotonic()
-        self._opened = False
+        self._opened_at = None
         self._progressed = False
         return self._query
 
@@ -79,7 +77,7 @@ class TelemetryStreamState:
 
     def opened(self) -> None:
         """The API accepted the connection."""
-        self._opened = True
+        self._opened_at = time.monotonic()
         # Without a position to resume from, reconnecting would skip what
         # happened in between.
         if "lastEventId" in self._query or "replay" in self._query:
@@ -111,9 +109,15 @@ class TelemetryStreamState:
             )
         # A connection that brought nothing new and was dropped at once is a
         # failure too. One that outlasted the idle timeout was kept alive by
-        # the API.
-        lasted = time.monotonic() - self._started_at >= 2 * IDLE_TIMEOUT_SECONDS
-        if self._progressed or (self._opened and lasted):
+        # the API, unless it then went silent.
+        silent = error is not None and isinstance(
+            error.original_error, httpx.TimeoutException
+        )
+        lasted = (
+            self._opened_at is not None
+            and time.monotonic() - self._opened_at >= IDLE_TIMEOUT_SECONDS
+        )
+        if self._progressed or (lasted and not silent):
             self._failures = 0
         self._failures += 1
         if self._failures > MAX_FAILURES_IN_A_ROW:
