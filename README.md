@@ -83,9 +83,9 @@ for item in client.sessions.telemetry.stream(
 ```
 
 The loop ends when the session does. A dropped connection is resumed without
-missing events; one that drops before the API has sent a position to resume from
-raises an error instead. To resume in another process, pass the last `seq` as
-`last_event_id`. `sessions.telemetry.list` reads the most recent events instead.
+missing events. Without `replay` or `last_event_id`, one that drops before the API
+has sent a position to resume from raises an error instead. To resume in another
+process, pass the last `seq` as `last_event_id`. `sessions.telemetry.list` reads the most recent events instead.
 With `AsyncHyperbrowser`, use `async for`. Console text and URLs are written by
 the pages the browser visits: treat them as untrusted input.
 
