@@ -1,6 +1,8 @@
 from collections.abc import Mapping
 from typing import Union, List, Optional
 
+import httpx
+
 from hyperbrowser.client._input_duration import input_duration_seconds
 from hyperbrowser.client._request import coerce_request, dump_request
 from hyperbrowser.models import (
@@ -91,9 +93,14 @@ class ComputerActionManager:
         input_duration = input_duration_seconds(payload)
         if input_duration:
             # None when the caller turned timeouts off, which must stay off.
-            timeout = self._client.transport.client.timeout.read
-            if timeout is not None:
-                options["timeout"] = timeout + input_duration
+            timeout = self._client.transport.client.timeout
+            if timeout.read is not None:
+                options["timeout"] = httpx.Timeout(
+                    connect=timeout.connect,
+                    read=timeout.read + input_duration,
+                    write=timeout.write,
+                    pool=timeout.pool,
+                )
         response = self._client.transport.post(
             session.computer_action_endpoint,
             data=payload,
