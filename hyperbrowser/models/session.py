@@ -547,8 +547,8 @@ class CreateSessionParams(BaseModel):
     )
 
     name: Optional[str] = None
-    """A name for the session, up to 255 letters, digits, ".", "_" and "-". It
-    must be unique among your team's active sessions: if it is taken, creation
+    """A name for the session, up to 255 letters, digits, ".", "_" and "-", but
+    not "." or ".." alone. It must be unique among your team's active sessions: if it is taken, creation
     fails with status 409 and the code SESSION_NAME_IN_USE. Methods that take a
     session ID accept the name too.
     """
