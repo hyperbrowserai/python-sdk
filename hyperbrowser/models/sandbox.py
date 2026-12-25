@@ -11,6 +11,7 @@ from pydantic import (
 )
 
 from ._parsers import _parse_optional_int
+from .consts import SessionRegion
 from .secret import (
     OnePasswordSource,
     SandboxResolvedSecret,
@@ -245,6 +246,26 @@ class SandboxRuntimeSession(SandboxBaseModel):
     token: str
     token_expires_at: Optional[datetime] = Field(default=None, alias="tokenExpiresAt")
     runtime: SandboxRuntimeTarget
+
+    @field_validator("token_expires_at", mode="before")
+    @classmethod
+    def parse_token_expires_at(cls, value):
+        return _parse_optional_datetime(value)
+
+
+class SessionRuntimeDetail(SandboxBaseModel):
+    """
+    Runtime connection metadata returned by ``GET /api/sandbox/:id`` for an
+    eligible VM-backed browser session.
+    """
+
+    id: str
+    status: SessionStatus
+    region: Optional[SessionRegion] = None
+    session_url: Optional[str] = Field(default=None, alias="sessionUrl")
+    runtime: Optional[SandboxRuntimeTarget] = None
+    token: Optional[str] = None
+    token_expires_at: Optional[datetime] = Field(default=None, alias="tokenExpiresAt")
 
     @field_validator("token_expires_at", mode="before")
     @classmethod

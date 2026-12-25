@@ -1095,3 +1095,31 @@ async def valid_async_customer_protected_requests(client: AsyncHyperbrowser) -> 
     await client.secrets.rewrap("db-pass", from_key=kms, to_key=kms)
     sandbox = await client.sandboxes.get("sandbox_123")
     await sandbox.processes.start("node app.js", secrets={"DB_PASS": reference})
+
+
+def valid_sync_private_hosts_and_runtime_requests(client: Hyperbrowser) -> None:
+    client.sessions.create({"private_hosts": ["10.0.0.0/8", "internal.corp"]})
+    client.sessions.create(
+        LegacyCreateSessionParams(private_hosts=["100.64.0.0/10", "app.internal"])
+    )
+    runtime = client.sessions.connect_runtime("session_123")
+    runtime.exec("tailscaled --tun=userspace-networking", run_as="root")
+    runtime.exec({"command": "wg-quick up wg0", "run_as": "root"})
+    runtime.processes.start("tailscale up", run_as="root")
+    runtime.files.write("/etc/wireguard/wg0.conf", "[Interface]\n")
+    runtime.refresh()
+
+
+async def valid_async_private_hosts_and_runtime_requests(
+    client: AsyncHyperbrowser,
+) -> None:
+    await client.sessions.create({"private_hosts": ["10.0.0.0/8", "internal.corp"]})
+    await client.sessions.create(
+        LegacyCreateSessionParams(private_hosts=["100.64.0.0/10", "app.internal"])
+    )
+    runtime = await client.sessions.connect_runtime("session_123")
+    await runtime.exec("tailscaled --tun=userspace-networking", run_as="root")
+    await runtime.exec({"command": "wg-quick up wg0", "run_as": "root"})
+    await runtime.processes.start("tailscale up", run_as="root")
+    await runtime.files.write("/etc/wireguard/wg0.conf", "[Interface]\n")
+    await runtime.refresh()

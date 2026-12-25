@@ -168,6 +168,7 @@ class SessionLaunchState(BaseModel):
     )
     allow_out: Optional[List[str]] = Field(default=None, alias="allowOut")
     deny_out: Optional[List[str]] = Field(default=None, alias="denyOut")
+    private_hosts: Optional[List[str]] = Field(default=None, alias="privateHosts")
     accept_cookies: Optional[bool] = Field(default=None, alias="acceptCookies")
     solver_type: Optional[CaptchaSolverType] = Field(default=None, alias="solverType")
     profile: Optional[SessionProfile] = Field(default=None, alias="profile")
@@ -337,6 +338,9 @@ class SessionDetail(Session):
     live_url: str = Field(alias="liveUrl")
     live_domain: Optional[str] = Field(alias="liveDomain", default=None)
     token: str = Field(alias="token")
+    sandbox_runtime_token: Optional[str] = Field(
+        default=None, alias="sandboxRuntimeToken"
+    )
     credentials: Optional[List[SessionCredential]] = Field(
         default=None, alias="credentials"
     )
@@ -629,6 +633,11 @@ class CreateSessionParams(BaseModel):
     )
     allow_out: Optional[List[str]] = Field(default=None, serialization_alias="allowOut")
     deny_out: Optional[List[str]] = Field(default=None, serialization_alias="denyOut")
+    private_hosts: Optional[List[str]] = Field(
+        default=None, serialization_alias="privateHosts"
+    )
+    """Private IP addresses, CIDRs, or hostnames that the browser session is
+    allowed to reach (for example, hosts reachable over a VPN/tailnet)."""
     enable_window_manager: Optional[bool] = Field(
         default=None, serialization_alias="enableWindowManager"
     )
