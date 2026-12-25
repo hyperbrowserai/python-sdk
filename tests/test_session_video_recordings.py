@@ -1,6 +1,5 @@
 import asyncio
 import json
-import time
 
 import httpx
 import pytest
@@ -180,26 +179,6 @@ def test_wait_until_complete(sdk):
     with pytest.raises(HyperbrowserError, match=r"status: recording"):
         call(recordings.wait_until_complete, "a/b", "rec", timeout_seconds=0)
     assert len(calls) == 4
-
-
-def test_a_slow_poll_does_not_outlast_the_wait(sdk):
-    recordings, call, calls, _ = sdk
-
-    def slow(request):
-        calls.append(request)
-        time.sleep(0.02)
-        raise httpx.ReadTimeout("slow", request=request)
-
-    recordings._client.transport.client._transport.handler = slow
-    with pytest.raises(HyperbrowserError, match=r"not saved within 0.01 seconds"):
-        call(recordings.wait_until_complete, "a/b", "rec", timeout_seconds=0.01)
-    assert {request.extensions["timeout"]["read"] for request in calls} == {1}
-
-    recordings._client.transport.client._transport.handler = lambda _: httpx.Response(
-        404, json={"message": "Recording not found"}
-    )
-    with pytest.raises(HyperbrowserError, match="Recording not found"):
-        call(recordings.wait_until_complete, "a/b", "rec", timeout_seconds=0)
 
 
 def test_a_session_names_its_own_recording():

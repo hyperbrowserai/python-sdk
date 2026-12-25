@@ -16,10 +16,7 @@ from hyperbrowser.types import (
     StartVideoRecordingParams as StartVideoRecordingParamsDict,
 )
 
-# Starting waits for the first frame.
-MIN_REQUEST_TIMEOUT_SECONDS = 30
 MIN_DOWNLOAD_TIMEOUT_SECONDS = 600
-MIN_POLL_TIMEOUT_SECONDS = 1
 
 
 class SessionVideoRecordingsManager:
@@ -37,9 +34,6 @@ class SessionVideoRecordingsManager:
         self, session_id: str, recording_id: str, suffix: str = ""
     ) -> str:
         return self._url(session_id, f"/{quote(recording_id, safe='')}{suffix}")
-
-    def _timeout(self) -> float:
-        return max(self._client.timeout, MIN_REQUEST_TIMEOUT_SECONDS)
 
     def start(
         self,
@@ -61,7 +55,6 @@ class SessionVideoRecordingsManager:
                 if params is None
                 else dump_request(params, StartVideoRecordingParams)
             ),
-            timeout=self._timeout(),
         )
         return VideoRecording(**response.data)
 
@@ -74,7 +67,6 @@ class SessionVideoRecordingsManager:
         response = self._client.transport.post(
             self._recording_url(session_id, recording_id, "/stop"),
             data={},
-            timeout=self._timeout(),
         )
         return VideoRecording(**response.data)
 
@@ -104,7 +96,6 @@ class SessionVideoRecordingsManager:
         response = self._client.transport.post(
             self._recording_url(session_id, recording_id, "/markers"),
             data=dump_request(params, AddVideoRecordingMarkerParams),
-            timeout=self._timeout(),
         )
         return VideoRecordingMarker(**response.data)
 
@@ -122,9 +113,7 @@ class SessionVideoRecordingsManager:
 
         The whole-session video can't be deleted here.
         """
-        self._client.transport.delete(
-            self._recording_url(session_id, recording_id), timeout=self._timeout()
-        )
+        self._client.transport.delete(self._recording_url(session_id, recording_id))
 
     def wait_until_complete(
         self,
@@ -137,31 +126,17 @@ class SessionVideoRecordingsManager:
 
         Returns when its status is "completed" or "failed", so check which.
         Raises HyperbrowserError when timeout_seconds passes first.
+        The time is checked after each poll, so a slow request can run past it.
         """
-        late = (
-            f"Recording {recording_id} was not saved within {timeout_seconds} seconds"
-        )
-        status = "unknown"
         deadline = time.monotonic() + timeout_seconds
         while True:
-            # A slow request must not outlast the wait by its own long timeout.
-            remaining = max(deadline - time.monotonic(), MIN_POLL_TIMEOUT_SECONDS)
-            try:
-                response = self._client.transport.get(
-                    self._recording_url(session_id, recording_id),
-                    timeout=min(self._timeout(), remaining),
-                )
-            except HyperbrowserError as error:
-                if error.retryable and time.monotonic() >= deadline:
-                    raise HyperbrowserError(
-                        f"{late} (status: {status})", original_error=error
-                    ) from error
-                raise
-            recording = VideoRecording(**response.data)
-            status = recording.status
-            if status in ("completed", "failed"):
+            recording = self.get(session_id, recording_id)
+            if recording.status in ("completed", "failed"):
                 return recording
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise HyperbrowserError(f"{late} (status: {status})")
+                raise HyperbrowserError(
+                    f"Recording {recording_id} was not saved within "
+                    f"{timeout_seconds} seconds (status: {recording.status})"
+                )
             time.sleep(min(poll_interval_seconds, remaining))
