@@ -9,12 +9,3 @@ class PlaywrightExecuteParams(TypedDict, total=False):
     code: Required[str]
     target_id: str
     timeout_seconds: int
-
-
-class ReplExecuteParams(TypedDict, total=False):
-    """REPL code; timeout_seconds is 1–120 (default 60)."""
-
-    code: Required[str]
-    reset: bool
-    target_id: str
-    timeout_seconds: int

@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from hyperbrowser import AsyncHyperbrowser, Hyperbrowser
 from hyperbrowser.exceptions import HyperbrowserError
-from hyperbrowser.models import PlaywrightExecuteParams, ReplExecuteParams
+from hyperbrowser.models import PlaywrightExecuteParams
 from hyperbrowser.tools import PlaywrightExecuteTool
 
 EXECUTED = {
@@ -20,20 +20,6 @@ EXECUTED = {
     "tab": {"targetId": "t", "url": "https://a.test/", "created": True},
     "durationMs": 7,
     "truncated": False,
-}
-EVALUATED = {
-    "success": False,
-    "ran": True,
-    "replId": "r1",
-    "content": [
-        {"type": "text", "channel": "write", "text": "hi"},
-        {"type": "image", "mimeType": "image/png", "data": "AAAA"},
-    ],
-    "contentTruncated": False,
-    "durationMs": 7,
-    "error": {"name": "Error", "message": "no"},
-    "tab": {"targetId": "t", "url": "https://a.test/", "created": False},
-    "replTerminated": True,
 }
 
 
@@ -95,29 +81,12 @@ def test_playwright_execute(sdk):
         assert request.extensions["timeout"]["read"] == 155
 
 
-def test_repl(sdk):
-    client, call, calls, outcomes = sdk
-    respond(outcomes, EVALUATED)
-    result = call(
-        client.sessions.repl.execute,
-        "s",
-        {"code": "1", "reset": True, "target_id": "t"},
-    )
-    # Code that raises does not raise here.
+def test_code_that_raises_does_not_raise_here(sdk):
+    client, call, _, outcomes = sdk
+    error = {"name": "Error", "message": "no"}
+    respond(outcomes, {**EXECUTED, "success": False, "error": error})
+    result = call(client.sessions.playwright.execute, "s", {"code": "1"})
     assert (result.success, result.ran, result.error.message) == (False, True, "no")
-    assert (result.repl_id, result.repl_terminated) == ("r1", True)
-    assert result.tab.target_id == "t"
-    assert [item.type for item in result.content] == ["text", "image"]
-    assert calls[-1].url.path == "/api/session/s/repl"
-    assert json.loads(calls[-1].content) == {
-        "code": "1",
-        "reset": True,
-        "targetId": "t",
-        "timeoutSeconds": 60,
-    }
-    respond(outcomes, EVALUATED)
-    call(client.sessions.repl.reset, "s")
-    assert json.loads(calls[-1].content) == {"reset": True}
 
 
 def test_code_is_never_sent_twice(sdk):
@@ -135,7 +104,6 @@ def test_code_is_never_sent_twice(sdk):
 
 def test_an_outcome_that_was_lost_is_unknown(sdk):
     client, call, calls, outcomes = sdk
-    sessions = client.sessions
     for outcome in [
         httpx.Response(503, json={"message": "busy"}),
         httpx.Response(504, text="<html>"),
@@ -146,17 +114,12 @@ def test_an_outcome_that_was_lost_is_unknown(sdk):
         httpx.Response(200, text="<html>"),
         httpx.Response(200, json={"status": "ok"}),
     ]:
-        for method, args in [
-            (sessions.playwright.execute, ("s", {"code": "1"})),
-            (sessions.repl.execute, ("s", {"code": "1"})),
-            (sessions.repl.reset, ("s",)),
-        ]:
-            outcomes.append(outcome)
-            with pytest.raises(HyperbrowserError) as failure:
-                call(method, *args)
-            assert failure.value.code == "outcome_unknown"
-            assert failure.value.retryable is False
-    assert len(calls) == 21
+        outcomes.append(outcome)
+        with pytest.raises(HyperbrowserError) as failure:
+            call(client.sessions.playwright.execute, "s", {"code": "1"})
+        assert failure.value.code == "outcome_unknown"
+        assert failure.value.retryable is False
+    assert len(calls) == 7
 
 
 def test_a_request_that_did_not_run_keeps_its_error(sdk):
@@ -191,9 +154,8 @@ def test_a_request_that_did_not_run_keeps_its_error(sdk):
     ],
 )
 def test_wrong_requests_are_refused(params):
-    for model in (PlaywrightExecuteParams, ReplExecuteParams):
-        with pytest.raises(ValidationError):
-            model(**params)
+    with pytest.raises(ValidationError):
+        PlaywrightExecuteParams(**params)
 
 
 def test_tool(sdk):

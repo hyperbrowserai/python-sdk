@@ -135,7 +135,6 @@ def invalid_webmcp_requests(client: Hyperbrowser) -> None:
 def invalid_session_code_requests(client: Hyperbrowser) -> None:
     client.sessions.playwright.execute("s", {"target_id": "t"})  # M,P
     client.sessions.playwright.execute("s", {"code": "1", "timeoutSeconds": 5})  # M,P
-    client.sessions.repl.execute("s", {"reset": True})  # M,P
 
 
 async def invalid_async_webmcp_requests(client: AsyncHyperbrowser) -> None:

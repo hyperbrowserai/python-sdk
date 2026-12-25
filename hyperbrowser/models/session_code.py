@@ -1,6 +1,6 @@
 """Requests and responses for code run next to a session's browser."""
 
-from typing import Any, List, Literal, Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,29 +21,6 @@ class PlaywrightExecuteParams(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     code: str = Field(min_length=1)
-    target_id: Optional[str] = Field(default=None, serialization_alias="targetId")
-    timeout_seconds: int = Field(
-        default=60, ge=1, le=120, strict=True, serialization_alias="timeoutSeconds"
-    )
-
-
-class ReplExecuteParams(BaseModel):
-    """
-    code: JavaScript to evaluate. Top-level variables stay for later calls.
-    Only what it prints with ``repl.write()``, ``console`` or
-    ``repl.emitImage()`` is returned.
-
-    reset: Start a fresh REPL first.
-
-    target_id: Tab to use from now on. The REPL starts in the tab in front and
-    then stays in its tab. Once that tab closes, code that uses ``page`` fails
-    until you name another here or pass ``reset``.
-    """
-
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
-
-    code: str = Field(min_length=1)
-    reset: bool = False
     target_id: Optional[str] = Field(default=None, serialization_alias="targetId")
     timeout_seconds: int = Field(
         default=60, ge=1, le=120, strict=True, serialization_alias="timeoutSeconds"
@@ -88,36 +65,3 @@ class PlaywrightExecuteResponse(BaseModel):
     tab: Optional[PlaywrightExecuteTab] = None
     duration_ms: int = Field(alias="durationMs")
     truncated: bool = False
-
-
-class ReplContent(BaseModel):
-    """Text the code printed (channel, text) or an image (mime_type, base64 data)."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    type: Literal["text", "image"]
-    channel: Optional[Literal["write", "stdout", "stderr"]] = None
-    text: Optional[str] = None
-    mime_type: Optional[str] = Field(default=None, alias="mimeType")
-    data: Optional[str] = None
-
-
-class ReplExecuteResponse(BaseModel):
-    """success is False when the code threw or ran out of time.
-
-    ran is whether it started. If not, nothing happened and a retry is safe.
-    repl_id changes when the REPL was replaced, which loses its variables.
-    repl_terminated says this call ended it; the next call starts a fresh one.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    success: bool
-    ran: bool
-    repl_id: str = Field(alias="replId")
-    content: List[ReplContent]
-    content_truncated: bool = Field(default=False, alias="contentTruncated")
-    duration_ms: int = Field(alias="durationMs")
-    error: Optional[SessionCodeError] = None
-    tab: Optional[PlaywrightExecuteTab] = None
-    repl_terminated: bool = Field(default=False, alias="replTerminated")
