@@ -317,10 +317,8 @@ class Secret(SecretBaseModel):
     # One of SecretProtection; kept as str like ``type``.
     protection: str = "platform"
     # Collected from your user with vaults.collection_links: browser sessions
-    # can fill it, but it can't be passed to sandboxes. ``collected_as`` is
-    # the field type it was typed as.
+    # can fill it, but it can't be passed to sandboxes.
     browser_only: bool = Field(default=False, alias="browserOnly")
-    collected_as: Optional[str] = Field(default=None, alias="collectedAs")
     encryption_context: str = Field(alias="encryptionContext")
     latest_version: Optional[int] = Field(default=None, alias="latestVersion")
     created_at: Optional[datetime] = Field(default=None, alias="createdAt")

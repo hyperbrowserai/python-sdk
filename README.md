@@ -292,20 +292,20 @@ Things to know:
 ### Collect a login from your user
 
 To store a login that belongs to someone else, send them a one-time link to a
-hosted page instead of handling their password yourself. The values are
-encrypted in their browser, no method returns them, and browser sessions can
-only fill them on the allowed origins; sandboxes can't receive them. Managed
-login is enabled per team: apply under Browsers > Managed login in the
-dashboard.
+hosted page. The values are encrypted in their browser, no method returns them,
+and browser sessions can only fill them on the allowed origins; sandboxes can't
+receive them. Your code can still read a value from the page it is filled into,
+so the hosted page tells your user that you can use their account and see what
+they enter. Managed login is enabled per team and site: apply under Browsers >
+Managed login in the dashboard.
 
 ```python
 vault = client.vaults.create({"name": "customer-42-github"})
 link = client.vaults.collection_links.create(
     vault.id,
     {
-        "site_name": "GitHub",
         "fields": [
-            {"entry": "USERNAME", "type": "email"},
+            {"entry": "USERNAME", "type": "username"},
             {"entry": "PASSWORD", "type": "password"},
             {"entry": "OTP", "type": "totp", "required": False},
         ],
@@ -326,14 +326,14 @@ if done.status == "completed":
   links.
 - Links last 30 minutes unless `expires_in_seconds` (300-86400) says otherwise.
   A vault can have 20 open links.
-- `allowed_origins` is required when the vault doesn't have an entry yet. To
-  replace a collected login, create another link for the same entries.
-- Deleting the vault deletes the collected values too, unless another vault
-  holds them.
-- `success_url` must be on one of your team's redirect origins,
-  set in the dashboard.
-- Collected secrets have `browser_only` set, and `collected_as` names the field
-  type.
+- A link asks for a `username`, a `password` and a `totp` setup key, each at most
+  once.
+- `allowed_origins` is required when the vault doesn't have an entry yet, and
+  must be on a site your team is approved for. To replace a collected login,
+  create another link for the same entries.
+- A collected login belongs to its vault entry and keeps only the newest value.
+  Removing the entry or deleting the vault deletes it.
+- Collected secrets have `browser_only` set.
 
 ### Fill from 1Password
 

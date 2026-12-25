@@ -57,8 +57,7 @@ class CollectionFieldParams(TypedDict, total=False):
     names. ``required`` defaults to true."""
 
     entry: Required[str]
-    type: Required[Literal["text", "email", "password", "totp"]]
-    label: Optional[str]
+    type: Required[Literal["username", "password", "totp"]]
     required: Optional[bool]
 
 
@@ -68,9 +67,7 @@ class CreateCollectionLinkParams(TypedDict, total=False):
 
     fields: Required[List[CollectionFieldParams]]
     allowed_origins: Optional[List[str]]
-    site_name: Optional[str]
     expires_in_seconds: Optional[int]
-    success_url: Optional[str]
 
 
 class CollectionLinkListParams(TypedDict, total=False):

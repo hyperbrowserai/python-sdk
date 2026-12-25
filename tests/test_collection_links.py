@@ -24,7 +24,6 @@ def _link(status="pending", **overrides):
             "id": LINK_ID,
             "vaultId": VAULT_ID,
             "status": status,
-            "siteName": None,
             "fields": [
                 {
                     "entry": "PASSWORD",
@@ -33,7 +32,6 @@ def _link(status="pending", **overrides):
                     "allowedOrigins": ["https://github.com"],
                 }
             ],
-            "successUrl": None,
             "expiresAt": "2030-01-01T00:00:00.000Z",
             "completedAt": None,
             "createdAt": "2029-12-31T23:30:00.000Z",
@@ -55,12 +53,10 @@ def test_create_sends_the_wire_shape_and_hides_the_url(sdk, legacy):
     params = {
         "fields": [
             {"entry": "PASSWORD", "type": "password"},
-            {"entry": "OTP", "type": "totp", "required": False, "label": "Code"},
+            {"entry": "OTP", "type": "totp", "required": False},
         ],
         "allowed_origins": ["https://github.com"],
-        "site_name": "GitHub",
         "expires_in_seconds": 600,
-        "success_url": "https://app.example.com/done",
     }
     if legacy:
         fields = [CollectionFieldParams(**field) for field in params["fields"]]
@@ -72,12 +68,10 @@ def test_create_sends_the_wire_shape_and_hides_the_url(sdk, legacy):
     assert json.loads(calls[1].content) == {
         "fields": [
             {"entry": "PASSWORD", "type": "password"},
-            {"entry": "OTP", "type": "totp", "required": False, "label": "Code"},
+            {"entry": "OTP", "type": "totp", "required": False},
         ],
         "allowedOrigins": ["https://github.com"],
-        "siteName": "GitHub",
         "expiresInSeconds": 600,
-        "successUrl": "https://app.example.com/done",
     }
     assert link.url == URL
     assert "one-time-token" not in repr(link)
@@ -124,7 +118,7 @@ def test_waiting_stops_at_the_timeout(sdk):
 
 
 def test_collected_secrets_say_so():
-    collected = Secret(**dict(_secret(), browserOnly=True, collectedAs="password"))
-    assert (collected.browser_only, collected.collected_as) == (True, "password")
-    # API versions before collection links send neither.
+    collected = Secret(**dict(_secret(), browserOnly=True))
+    assert collected.browser_only is True
+    # API versions before collection links leave it out.
     assert Secret(**_secret()).browser_only is False

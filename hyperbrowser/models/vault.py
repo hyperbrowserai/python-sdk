@@ -181,7 +181,7 @@ class VaultReference(SecretBaseModel):
 
 # The input a collection link's page shows; "totp" takes an authenticator
 # setup key.
-CollectionFieldType = Literal["text", "email", "password", "totp"]
+CollectionFieldType = Literal["username", "password", "totp"]
 
 
 class CollectionFieldParams(SecretBaseModel):
@@ -192,7 +192,6 @@ class CollectionFieldParams(SecretBaseModel):
 
     entry: str
     type: CollectionFieldType
-    label: Optional[str] = None
     required: Optional[bool] = None
 
 
@@ -200,8 +199,8 @@ class CreateCollectionLinkParams(SecretBaseModel):
     """A new collection link.
 
     ``allowed_origins`` are where the values may be filled, needed when the
-    vault doesn't have one of the entries yet. ``success_url`` must be on one
-    of your team's redirect origins.
+    vault doesn't have one of the entries yet, on sites your team is approved
+    for.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -210,11 +209,9 @@ class CreateCollectionLinkParams(SecretBaseModel):
     allowed_origins: Optional[List[str]] = Field(
         default=None, serialization_alias="allowedOrigins"
     )
-    site_name: Optional[str] = Field(default=None, serialization_alias="siteName")
     expires_in_seconds: Optional[int] = Field(
         default=None, serialization_alias="expiresInSeconds"
     )
-    success_url: Optional[str] = Field(default=None, serialization_alias="successUrl")
 
 
 class CollectionLinkListParams(SecretBaseModel):
@@ -226,7 +223,6 @@ class CollectionLinkField(SecretBaseModel):
     entry: str
     # One of CollectionFieldType; kept as str so types added later still parse.
     type: str
-    label: Optional[str] = None
     required: bool = True
     allowed_origins: List[str] = Field(default_factory=list, alias="allowedOrigins")
 
@@ -239,9 +235,7 @@ class CollectionLink(SecretBaseModel):
     vault_id: str = Field(alias="vaultId")
     # "pending", "completed", "expired" or "revoked".
     status: str
-    site_name: Optional[str] = Field(default=None, alias="siteName")
     fields: List[CollectionLinkField] = Field(default_factory=list)
-    success_url: Optional[str] = Field(default=None, alias="successUrl")
     expires_at: Optional[datetime] = Field(default=None, alias="expiresAt")
     completed_at: Optional[datetime] = Field(default=None, alias="completedAt")
     created_at: Optional[datetime] = Field(default=None, alias="createdAt")
