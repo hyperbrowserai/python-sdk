@@ -56,6 +56,8 @@ class SessionTelemetryManager:
         Starts at new events; a session that has already closed is replayed
         from its oldest event still kept. A dropped connection is resumed
         without missing events, up to 10 failed attempts in a row.
+        Without ``replay``, one that drops before the API has sent a position
+        to resume from raises an error instead.
         """
         state = TelemetryStreamState(params)
         url = self._url(session_id, "stream")
