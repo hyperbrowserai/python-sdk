@@ -150,6 +150,7 @@ BROWSER_USE_LLM_SCHEMA = {
         "claude-sonnet-4-6",
         "claude-haiku-5-5",
         "gemini-2.0-flash",
+        "gemini-3.8-flash",
     ],
     "default": "gemini-2.0-flash",
 }
