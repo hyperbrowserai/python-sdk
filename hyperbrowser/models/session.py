@@ -602,6 +602,11 @@ class CreateSessionParams(BaseModel):
     enable_video_web_recording: Optional[bool] = Field(
         default=None, serialization_alias="enableVideoWebRecording"
     )
+    # Adds the browser's sound to the whole-session video. Needs
+    # enable_video_web_recording, and audio must be enabled for your team.
+    video_recording_audio: Optional[bool] = Field(
+        default=None, serialization_alias="videoRecordingAudio"
+    )
     enable_log_capture: Optional[bool] = Field(
         default=None, serialization_alias="enableLogCapture"
     )
@@ -892,6 +897,11 @@ class StartVideoRecordingParams(BaseModel):
     mark_agent_steps: Optional[bool] = Field(
         default=None, serialization_alias="markAgentSteps"
     )
+    # Audio must be enabled for your team, or starting fails with the code
+    # audio_unavailable.
+    record_audio: Optional[bool] = Field(
+        default=None, serialization_alias="recordAudio"
+    )
 
 
 class AddVideoRecordingMarkerParams(BaseModel):
@@ -940,6 +950,7 @@ class VideoRecording(BaseModel):
     max_duration_seconds: Optional[int] = Field(
         default=None, alias="maxDurationSeconds"
     )
+    record_audio: bool = Field(default=False, alias="recordAudio")
     started_at: Optional[datetime] = Field(default=None, alias="startedAt")
     stopped_at: Optional[datetime] = Field(default=None, alias="stoppedAt")
     stop_reason: Optional[VideoRecordingStopReason] = Field(

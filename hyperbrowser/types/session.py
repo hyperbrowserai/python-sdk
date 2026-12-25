@@ -184,6 +184,7 @@ class CreateSessionParams(TypedDict, total=False):
     annoyances: bool
     enable_web_recording: Optional[bool]
     enable_video_web_recording: Optional[bool]
+    video_recording_audio: Optional[bool]
     enable_log_capture: Optional[bool]
     profile: Optional[CreateSessionProfile]
     extension_ids: Optional[List[str]]
@@ -241,6 +242,7 @@ class StartVideoRecordingParams(TypedDict, total=False):
     frame_rate: Optional[int]
     max_duration_seconds: Optional[int]
     mark_agent_steps: Optional[bool]
+    record_audio: Optional[bool]
 
 
 class AddVideoRecordingMarkerParams(TypedDict, total=False):

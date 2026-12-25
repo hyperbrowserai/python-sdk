@@ -87,10 +87,20 @@ def test_start_sends_only_what_was_given(sdk):
     recordings, call, calls, outcomes = sdk
     outcomes += [(201, RECORDING)] * 3
     assert call(recordings.start, "a/b").status == "recording"
-    params = {"name": "checkout", "frame_rate": 5, "mark_agent_steps": False}
+    params = {
+        "name": "checkout",
+        "frame_rate": 5,
+        "mark_agent_steps": False,
+        "record_audio": True,
+    }
     call(recordings.start, "a/b", params)
     call(recordings.start, "a/b", StartVideoRecordingParams(**params))
-    body = {"name": "checkout", "frameRate": 5, "markAgentSteps": False}
+    body = {
+        "name": "checkout",
+        "frameRate": 5,
+        "markAgentSteps": False,
+        "recordAudio": True,
+    }
     assert [sent(request) for request in calls] == [
         ("POST", BASE, {}),
         ("POST", BASE, body),
