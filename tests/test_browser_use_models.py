@@ -3,19 +3,20 @@ from pydantic import ValidationError
 
 from hyperbrowser.client._request import dump_request
 from hyperbrowser.models.agents.browser_use import StartBrowserUseTaskParams
+from hyperbrowser.tools.schema import BROWSER_USE_LLM_SCHEMA
 
 
-@pytest.mark.parametrize(
-    "llm",
-    [
-        "gpt-6.2-sol",
-        "gpt-6.1-terra",
-        "gpt-6-luna",
-        "gemini-2.5-pro",
-        "gemini-3-flash-preview",
-        "gemini-3.5-flash-lite",
-    ],
+BROWSER_USE_PARITY_MODELS = (
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "gpt-6-luna",
+    "gemini-2.5-pro",
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash-lite",
 )
+
+
+@pytest.mark.parametrize("llm", BROWSER_USE_PARITY_MODELS)
 def test_start_browser_use_accepts_model_in_all_llm_fields(llm: str) -> None:
     params = {
         "task": "Inspect the page",
@@ -32,6 +33,10 @@ def test_start_browser_use_accepts_model_in_all_llm_fields(llm: str) -> None:
     }
     assert dump_request(params, StartBrowserUseTaskParams) == expected
     assert dump_request(legacy, StartBrowserUseTaskParams) == expected
+
+
+def test_browser_use_tool_schema_includes_parity_models() -> None:
+    assert set(BROWSER_USE_PARITY_MODELS) <= set(BROWSER_USE_LLM_SCHEMA["enum"])
 
 
 def test_start_browser_use_accepts_omitted_llm_fields() -> None:
