@@ -7,8 +7,13 @@ from pydantic import BaseModel, ValidationError
 
 from hyperbrowser.exceptions import HyperbrowserError
 
-# Failures to connect: the code never left this machine.
-_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# Failures to encode the code or to connect: it never left this machine.
+_NOT_SENT = (
+    UnicodeEncodeError,
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+)
 
 ResponseT = TypeVar("ResponseT", bound=BaseModel)
 

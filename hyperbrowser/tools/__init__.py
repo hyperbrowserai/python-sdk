@@ -326,31 +326,34 @@ class CredentialFillTool:
 
 
 def _playwright_request(params: Any) -> PlaywrightExecuteParams:
-    """The model's arguments. Raises ValidationError when they are wrong."""
+    """The model's arguments. Raises ``invalid_request`` when they are wrong."""
+    allowed = cast(Mapping[str, Any], PLAYWRIGHT_EXECUTE_SCHEMA["properties"])
+    problems = []
     if isinstance(params, Mapping):
-        # Only what the schema offers: the application, not the model, picks an
-        # executor. Null is how strict mode says "not given".
-        params = {
-            key: params[key]
-            for key in PLAYWRIGHT_EXECUTE_SCHEMA["properties"]
-            if params.get(key) is not None
-        }
-    return PlaywrightExecuteParams.model_validate(params)
+        # Null is how strict mode says "not given".
+        params = {key: value for key, value in params.items() if value is not None}
+        # `executor` too: the application picks one, not the model.
+        problems = [
+            f"{key}: not an argument of this tool"
+            for key in params
+            if key not in allowed
+        ]
+    if not problems:
+        try:
+            return PlaywrightExecuteParams.model_validate(params)
+        except ValidationError as error:
+            problems = [
+                f"{'.'.join(map(str, item['loc'])) or 'arguments'}: {item['msg']}"
+                for item in error.errors()
+            ]
+    raise HyperbrowserError(
+        "; ".join(problems), code="invalid_request", retryable=False
+    )
 
 
 def _playwright_result_text(result: PlaywrightExecuteResponse) -> str:
     # What the API sent, so code that returned null still shows a null result.
     return result.model_dump_json(by_alias=True, exclude_unset=True)
-
-
-def _invalid_playwright_request_text(error: ValidationError) -> str:
-    message = "; ".join(
-        f"{'.'.join(map(str, item['loc'])) or 'arguments'}: {item['msg']}"
-        for item in error.errors()
-    )
-    return _error_text(
-        HyperbrowserError(message, code="invalid_request", retryable=False)
-    )
 
 
 class PlaywrightExecuteTool:
@@ -372,11 +375,9 @@ class PlaywrightExecuteTool:
     @staticmethod
     def runnable(hb: Hyperbrowser, session_id: str, params: Mapping[str, Any]) -> str:
         try:
-            request = _playwright_request(params)
-        except ValidationError as error:
-            return _invalid_playwright_request_text(error)
-        try:
-            result = hb.sessions.playwright.execute(session_id, request)
+            result = hb.sessions.playwright.execute(
+                session_id, _playwright_request(params)
+            )
         except HyperbrowserError as error:
             return _error_text(error)
         return _playwright_result_text(result)
@@ -386,11 +387,9 @@ class PlaywrightExecuteTool:
         hb: AsyncHyperbrowser, session_id: str, params: Mapping[str, Any]
     ) -> str:
         try:
-            request = _playwright_request(params)
-        except ValidationError as error:
-            return _invalid_playwright_request_text(error)
-        try:
-            result = await hb.sessions.playwright.execute(session_id, request)
+            result = await hb.sessions.playwright.execute(
+                session_id, _playwright_request(params)
+            )
         except HyperbrowserError as error:
             return _error_text(error)
         return _playwright_result_text(result)

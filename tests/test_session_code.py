@@ -156,6 +156,7 @@ def test_a_request_that_did_not_run_keeps_its_error(sdk):
     client, call, calls, outcomes = sdk
     for outcome, code in [
         (httpx.ConnectError("refused"), None),
+        (UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogate"), None),
         (httpx.Response(404, json={"message": "Session not found"}), None),
         (
             httpx.Response(429, json={"message": "Busy", "code": "too_many_calls"}),
@@ -230,12 +231,18 @@ def test_tool(sdk):
     assert result["result"] == {"snake_key": 1, "camelKey": None}
     assert json.loads(calls[-1].content) == {"code": "1", "timeoutSeconds": 60}
     respond(outcomes, {**EXECUTED, "result": None})
-    assert run({"code": "1", "executor": "other"})["result"] is None
-    assert "executor" not in json.loads(calls[-1].content)
+    assert run({"code": "1"})["result"] is None
     outcomes.append(httpx.Response(200))
     assert run({"code": "1"})["error"]["code"] == "outcome_unknown"
     sent = len(calls)
-    for params in [{}, {"code": 1}, {"code": "1", "timeout_seconds": 500}, "1"]:
+    for params in [
+        {},
+        {"code": 1},
+        {"code": "1", "timeout_seconds": 500},
+        {"code": "1", "executor": "other"},
+        {"code": "1", "timeout": 5},
+        "1",
+    ]:
         assert run(params)["error"]["code"] == "invalid_request"
     assert len(calls) == sent
     assert (
