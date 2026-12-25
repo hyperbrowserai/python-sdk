@@ -34,6 +34,16 @@ Profile names must match `^[A-Za-z0-9._-]+$`.
 
 `base_url` and `HYPERBROWSER_BASE_URL` accept either `https://host` or `https://host/api`. The client normalizes both to the same control-plane base URL.
 
+### Workload identity
+CI jobs and cloud workloads can sign in with their platform's identity token instead of an API key. Set `HYPERBROWSER_WORKLOAD_IDENTITY_RULE_ID` to a rule from the dashboard and leave `HYPERBROWSER_API_KEY` unset. On GitHub Actions, also give the job the `id-token: write` permission. Elsewhere, set `HYPERBROWSER_IDENTITY_TOKEN_FILE` or pass a function:
+
+```python
+client = Hyperbrowser(
+    workload_identity_rule_id="your-rule-id",
+    get_identity_token=lambda: "your-identity-token",
+)
+```
+
 ## WebMCP page tools
 
 Create a session with `{"enable_web_mcp": True}` (default: false), then navigate

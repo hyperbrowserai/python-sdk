@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Callable, Optional
 
 from ..config import ClientConfig
 from ..transport.async_transport import AsyncTransport
@@ -29,6 +29,8 @@ class AsyncHyperbrowser(HyperbrowserBase):
         base_url: Optional[str] = None,
         timeout: Optional[int] = 30,
         runtime_proxy_override: Optional[str] = None,
+        workload_identity_rule_id: Optional[str] = None,
+        get_identity_token: Optional[Callable[[], str]] = None,
     ):
         super().__init__(
             AsyncTransport,
@@ -36,6 +38,8 @@ class AsyncHyperbrowser(HyperbrowserBase):
             api_key,
             base_url,
             runtime_proxy_override,
+            workload_identity_rule_id,
+            get_identity_token,
         )
         self.timeout = timeout or 30
         self.transport.client.timeout = timeout
