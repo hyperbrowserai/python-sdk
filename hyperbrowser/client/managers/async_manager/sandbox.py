@@ -40,6 +40,9 @@ from ....models.sandbox import (
     SandboxMemorySnapshotResult,
     SandboxNetworkPolicy,
     SandboxNetworkUpdateResult,
+    SandboxTimeoutUpdateParams,
+    SandboxTimeoutUpdateResult,
+    SandboxKeepaliveResult,
     SandboxRuntimeSession,
     SandboxImageDeleteResult,
     SandboxSnapshotDeleteResult,
@@ -70,6 +73,7 @@ from ....types import (
     SandboxListParams as SandboxListParamsDict,
     SandboxMemorySnapshotParams as SandboxMemorySnapshotParamsDict,
     SandboxNetworkPolicy as SandboxNetworkPolicyDict,
+    SandboxTimeoutUpdateParams as SandboxTimeoutUpdateParamsDict,
     SandboxSnapshotListParams as SandboxSnapshotListParamsDict,
     StartSandboxFromSnapshotParams as StartSandboxFromSnapshotParamsDict,
 )
@@ -221,6 +225,14 @@ class SandboxHandle:
     @property
     def timeout_minutes(self):
         return self._detail.timeout_minutes
+
+    @property
+    def expires_at(self):
+        return self._detail.expires_at
+
+    @property
+    def idle_timeout_minutes(self):
+        return self._detail.idle_timeout_minutes
 
     @property
     def gpu_type(self) -> Optional[SandboxGpuType]:
@@ -390,6 +402,47 @@ class SandboxHandle:
         response = await self._service.stop(self.id)
         self._clear_runtime_session("closed")
         return response
+
+    def _apply_timeout_result(self, result: SandboxTimeoutUpdateResult) -> None:
+        updates: Dict[str, Optional[int]] = {}
+        if "timeout_minutes" in result.model_fields_set:
+            updates["timeout_minutes"] = result.timeout_minutes
+        if "expires_at" in result.model_fields_set:
+            updates["expires_at"] = result.expires_at
+        if "idle_timeout_minutes" in result.model_fields_set:
+            updates["idle_timeout_minutes"] = result.idle_timeout_minutes
+        if updates:
+            self._detail = self._detail.model_copy(update=updates)
+
+    async def extend_timeout(self, duration_minutes: int) -> SandboxTimeoutUpdateResult:
+        result = await self._service.extend_timeout(self.id, duration_minutes)
+        self._apply_timeout_result(result)
+        return result
+
+    async def set_timeout(self, timeout_minutes: int) -> SandboxTimeoutUpdateResult:
+        result = await self._service.set_timeout(self.id, timeout_minutes)
+        self._apply_timeout_result(result)
+        return result
+
+    async def set_idle_timeout(
+        self, idle_timeout_minutes: int
+    ) -> SandboxTimeoutUpdateResult:
+        result = await self._service.update_timeout(
+            self.id, {"idle_timeout_minutes": idle_timeout_minutes}
+        )
+        self._apply_timeout_result(result)
+        return result
+
+    async def refresh_activity(self) -> SandboxKeepaliveResult:
+        result = await self._service.refresh_activity(self.id)
+        updates: Dict[str, Optional[int]] = {}
+        if "expires_at" in result.model_fields_set:
+            updates["expires_at"] = result.expires_at
+        if "idle_timeout_minutes" in result.model_fields_set:
+            updates["idle_timeout_minutes"] = result.idle_timeout_minutes
+        if updates:
+            self._detail = self._detail.model_copy(update=updates)
+        return result
 
     async def create_memory_snapshot(
         self,
@@ -1363,6 +1416,45 @@ class SandboxManager:
             ),
         )
         return SandboxNetworkUpdateResult(**payload)
+
+    async def extend_timeout(
+        self, sandbox_id: str, duration_minutes: int
+    ) -> SandboxTimeoutUpdateResult:
+        return await self.update_timeout(
+            sandbox_id, {"duration_minutes": duration_minutes}
+        )
+
+    async def set_timeout(
+        self, sandbox_id: str, timeout_minutes: int
+    ) -> SandboxTimeoutUpdateResult:
+        return await self.update_timeout(
+            sandbox_id, {"timeout_minutes": timeout_minutes}
+        )
+
+    async def update_timeout(
+        self,
+        sandbox_id: str,
+        params: Union[SandboxTimeoutUpdateParamsDict, SandboxTimeoutUpdateParams],
+    ) -> SandboxTimeoutUpdateResult:
+        payload = await self._request(
+            "PATCH",
+            f"/sandbox/{quote(str(sandbox_id), safe='')}/timeout",
+            data=dump_request(
+                params,
+                SandboxTimeoutUpdateParams,
+                exclude_unset=True,
+                name="params",
+            ),
+        )
+        return SandboxTimeoutUpdateResult(**payload)
+
+    async def refresh_activity(self, sandbox_id: str) -> SandboxKeepaliveResult:
+        payload = await self._request(
+            "POST",
+            f"/sandbox/{quote(str(sandbox_id), safe='')}/keepalive",
+            data={},
+        )
+        return SandboxKeepaliveResult(**payload)
 
     async def expose(
         self,
