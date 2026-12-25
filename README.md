@@ -86,6 +86,24 @@ A name must be unique among your team's active sessions. Creating a second one
 fails with status 409 and the code `SESSION_NAME_IN_USE`. Don't put secrets or
 personal data in tags. These options only apply to `client.sessions.create`.
 
+## Chrome policies, locale and time zone
+
+```python
+session = client.sessions.create({
+    "timezone": "Europe/Berlin",
+    "chrome_policy": {
+        "DefaultPopupsSetting": 1,
+        "URLBlocklist": ["*"],
+        "URLAllowlist": ["example.com"],
+    },
+})
+```
+
+These options must be enabled for your team and only apply to
+`client.sessions.create`. A Chrome policy that is not accepted fails with status
+400 and the code `CHROME_POLICY_NOT_ALLOWED`. The older `locales` option has no
+effect.
+
 ## Human-like input
 
 Mouse and typing actions accept options that move the pointer along a curved path

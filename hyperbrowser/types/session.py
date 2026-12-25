@@ -1,4 +1,4 @@
-from typing import Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 from typing_extensions import Required, TypeAlias, TypedDict
 
@@ -165,6 +165,9 @@ class CreateSessionParams(TypedDict, total=False):
     name: Optional[str]
     tags: Optional[Dict[str, str]]
     start_url: Optional[str]
+    chrome_policy: Optional[Dict[str, Any]]
+    timezone: Optional[str]
+    locale: Optional[str]
     enable_web_mcp: Optional[bool]
     web_bot_auth: Optional[Union[bool, WebBotAuthParams]]
     proxy_routes: Optional[List[ProxyRoute]]
@@ -180,7 +183,7 @@ class CreateSessionParams(TypedDict, total=False):
     operating_systems: Optional[List[OperatingSystem]]
     device: Optional[List[BrowserDevice]]
     platform: Optional[List[Platform]]
-    locales: List[ISO639_1]
+    locales: List[ISO639_1]  # Deprecated: ignored by the server, use locale
     screen: Optional[ScreenConfig]
     solve_captchas: bool
     solver_type: Optional[CaptchaSolverType]
