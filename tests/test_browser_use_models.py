@@ -32,5 +32,11 @@ def test_start_browser_use_rejects_unknown_model() -> None:
 
 
 @pytest.mark.parametrize("field", MODEL_FIELDS)
-def test_browser_use_tool_schema_offers_gemini_3_8_flash(field: str) -> None:
-    assert "gemini-3.8-flash" in BROWSER_USE_SCHEMA["properties"][field]["enum"]
+def test_browser_use_tool_schema_offers_models(field: str) -> None:
+    assert {
+        "gpt-6.2-sol",
+        "gpt-6.1-terra",
+        "gpt-6-luna",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+    } <= set(BROWSER_USE_SCHEMA["properties"][field]["enum"])
