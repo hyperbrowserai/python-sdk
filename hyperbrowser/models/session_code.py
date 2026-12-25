@@ -13,14 +13,19 @@ class PlaywrightExecuteParams(BaseModel):
     session's browser, and what it returns becomes ``result``.
 
     executor: Executors run at the same time, each with a tab of its own. Calls
-    to one executor run one after another. The default one uses the session's
-    visible tab.
+    to one executor run one after another. The default one uses the tab
+    in front.
+
+    target_id: Tab the default executor runs in. Needed when several tabs are
+    open and it is not certain which one is in front, which is an error that
+    lists them.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     code: str = Field(min_length=1)
     executor: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    target_id: Optional[str] = Field(default=None, serialization_alias="targetId")
     timeout_seconds: int = Field(
         default=60, ge=1, le=120, strict=True, serialization_alias="timeoutSeconds"
     )
@@ -33,12 +38,16 @@ class ReplExecuteParams(BaseModel):
     ``repl.emitImage()`` is returned.
 
     reset: Start a fresh REPL first.
+
+    target_id: Tab to use from now on. The REPL starts in the tab in front and
+    then stays in its tab.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     code: str = Field(min_length=1)
     reset: bool = False
+    target_id: Optional[str] = Field(default=None, serialization_alias="targetId")
     timeout_seconds: int = Field(
         default=60, ge=1, le=120, strict=True, serialization_alias="timeoutSeconds"
     )
@@ -53,9 +62,12 @@ class SessionCodeError(BaseModel):
 
 
 class PlaywrightExecuteTab(BaseModel):
+    """Where the code ran. url is from when it ended; created, whether it opened the tab."""
+
     model_config = ConfigDict(populate_by_name=True)
 
     target_id: str = Field(alias="targetId")
+    url: str
     created: bool
 
 
@@ -119,4 +131,5 @@ class ReplExecuteResponse(BaseModel):
     content_truncated: bool = Field(default=False, alias="contentTruncated")
     duration_ms: int = Field(alias="durationMs")
     error: Optional[SessionCodeError] = None
+    tab: Optional[PlaywrightExecuteTab] = None
     repl_terminated: bool = Field(default=False, alias="replTerminated")

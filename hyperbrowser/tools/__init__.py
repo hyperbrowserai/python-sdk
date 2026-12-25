@@ -325,7 +325,7 @@ def _playwright_request(params: Any) -> PlaywrightExecuteParams:
     # Null is how strict mode says "not given".
     given = {
         key: params[key]
-        for key in ("code", "timeout_seconds")
+        for key in ("code", "target_id", "timeout_seconds")
         if params.get(key) is not None
     }
     try:

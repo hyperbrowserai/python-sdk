@@ -335,12 +335,17 @@ PLAYWRIGHT_EXECUTE_SCHEMA = {
             "description": "JavaScript or TypeScript to run. Use await for "
             "Playwright calls and return a JSON-serializable value.",
         },
+        "target_id": {
+            "type": ["string", "null"],
+            "description": "Tab to run in, by its targetId. Null for the tab in "
+            "front. If the error code is tab_ambiguous, pick one from the message.",
+        },
         "timeout_seconds": {
             "type": ["integer", "null"],
             "description": "Seconds the code may run, from 1 to 120. Null for the "
             "default of 60.",
         },
     },
-    "required": ["code", "timeout_seconds"],
+    "required": ["code", "target_id", "timeout_seconds"],
     "additionalProperties": False,
 }

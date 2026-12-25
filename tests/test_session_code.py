@@ -16,7 +16,7 @@ EXECUTED = {
     "stdout": "",
     "stderr": "",
     "error": None,
-    "tab": {"targetId": "t", "created": True},
+    "tab": {"targetId": "t", "url": "https://a.test/", "created": True},
     "executor": "a",
     "durationMs": 7,
     "truncated": False,
@@ -31,6 +31,7 @@ EVALUATED = {
     "contentTruncated": False,
     "durationMs": 7,
     "error": {"name": "Error", "message": "no"},
+    "tab": {"targetId": "t", "url": "https://a.test/", "created": False},
     "replTerminated": True,
 }
 
@@ -82,7 +83,7 @@ def test_playwright_execute(sdk):
         respond(outcomes, EXECUTED)
         result = call(client.sessions.playwright.execute, "s/1", params)
         assert result.result == {"snake_key": 1, "camelKey": None}
-        assert (result.tab.target_id, result.duration_ms) == ("t", 7)
+        assert (result.tab.url, result.duration_ms) == ("https://a.test/", 7)
         request = calls[-1]
         assert request.method == "POST"
         assert request.url.raw_path.decode() == "/api/session/s%2F1/playwright/execute"
@@ -97,15 +98,21 @@ def test_playwright_execute(sdk):
 def test_repl(sdk):
     client, call, calls, outcomes = sdk
     respond(outcomes, EVALUATED)
-    result = call(client.sessions.repl.execute, "s", {"code": "1", "reset": True})
+    result = call(
+        client.sessions.repl.execute,
+        "s",
+        {"code": "1", "reset": True, "target_id": "t"},
+    )
     # Code that raises does not raise here.
     assert (result.success, result.error.message) == (False, "no")
     assert (result.repl_id, result.repl_terminated) == ("r1", True)
+    assert result.tab.target_id == "t"
     assert [item.type for item in result.content] == ["text", "image"]
     assert calls[-1].url.path == "/api/session/s/repl"
     assert json.loads(calls[-1].content) == {
         "code": "1",
         "reset": True,
+        "targetId": "t",
         "timeoutSeconds": 60,
     }
     respond(outcomes, EVALUATED)
@@ -231,7 +238,8 @@ def test_tool(sdk):
     assert result["result"] == {"snake_key": 1, "camelKey": None}
     assert json.loads(calls[-1].content) == {"code": "1", "timeoutSeconds": 60}
     respond(outcomes, {**EXECUTED, "result": None})
-    assert run({"code": "1"})["result"] is None
+    assert run({"code": "1", "target_id": "t"})["result"] is None
+    assert json.loads(calls[-1].content)["targetId"] == "t"
     outcomes.append(httpx.Response(200))
     assert run({"code": "1"})["error"]["code"] == "outcome_unknown"
     sent = len(calls)

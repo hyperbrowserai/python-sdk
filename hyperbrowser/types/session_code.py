@@ -8,6 +8,7 @@ class PlaywrightExecuteParams(TypedDict, total=False):
 
     code: Required[str]
     executor: str
+    target_id: str
     timeout_seconds: int
 
 
@@ -16,4 +17,5 @@ class ReplExecuteParams(TypedDict, total=False):
 
     code: Required[str]
     reset: bool
+    target_id: str
     timeout_seconds: int
