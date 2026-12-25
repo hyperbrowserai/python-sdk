@@ -61,7 +61,7 @@ def test_pointer_actions_send_smooth_and_duration(send, name, args):
     assert timeout is None
     body, timeout = send(name, *args, smooth=True, duration_ms=5000)
     assert body == {**plain, "smooth": True, "durationMs": 5000}
-    assert timeout >= 10 + 5 + 2
+    assert timeout.read >= 10 + 5 + 2
 
 
 def test_mouse_down_sends_a_position_with_smooth(send):
@@ -90,13 +90,20 @@ def test_typing_sends_its_pacing(send):
 
 
 def test_the_request_timeout_outlasts_slow_typing(send):
-    assert send("type_text", "x" * 100, delay_ms=1000)[1] >= 10 + 100
-    assert send("type_text", "x" * 100, delay_ms=0)[1] > 10
-    assert send("type_text", "." * 100, smooth=True)[1] >= 10 + 52.5
+    assert send("type_text", "x" * 100, delay_ms=1000)[1].read >= 10 + 100
+    assert send("type_text", "x" * 100, delay_ms=0)[1].read > 10
+    assert send("type_text", "." * 100, smooth=True)[1].read >= 10 + 52.5
     # The session accepts up to an estimated 15 minutes, so 20 leaves room.
-    assert send("type_text", "x" * 20_000, delay_ms=1000)[1] == 10 + 1200
+    assert send("type_text", "x" * 20_000, delay_ms=1000)[1].read == 10 + 1200
 
 
 def test_a_disabled_timeout_stays_disabled(send, http_client):
     http_client.timeout = httpx.Timeout(None)
     assert send("type_text", "x" * 100, smooth=True)[1] is None
+
+
+def test_only_the_read_timeout_grows(send, http_client):
+    http_client.timeout = httpx.Timeout(10, connect=1, write=2, pool=None)
+    timeout = send("type_text", "x" * 100, delay_ms=1000)[1]
+    assert timeout.read >= 10 + 100
+    assert (timeout.connect, timeout.write, timeout.pool) == (1, 2, None)

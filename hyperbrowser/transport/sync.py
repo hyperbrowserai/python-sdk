@@ -1,7 +1,7 @@
 import time
 
 import httpx
-from typing import Optional
+from typing import Optional, Union
 
 from hyperbrowser.exceptions import HyperbrowserError
 from hyperbrowser.sandbox_common import (
@@ -82,7 +82,7 @@ class SyncTransport(TransportStrategy):
         url: str,
         data: Optional[dict] = None,
         files: Optional[dict] = None,
-        timeout: Optional[float] = None,
+        timeout: Optional[Union[float, httpx.Timeout]] = None,
     ) -> APIResponse:
         try:
             kwargs = {}
