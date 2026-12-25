@@ -520,6 +520,12 @@ from .sandbox import (
     SandboxTerminalEvent,
 )
 from .team import TeamCreditInfo
+from .audit_log import (
+    AuditLogActor,
+    AuditLogEvent,
+    AuditLogListParams,
+    AuditLogListResponse,
+)
 from .vault import (
     CreateVaultParams,
     StoredEntry,
@@ -721,6 +727,11 @@ __all__ = [
     "ProfileListParams",
     "ProfileListResponse",
     "ProfileResponse",
+    # audit_log
+    "AuditLogActor",
+    "AuditLogEvent",
+    "AuditLogListParams",
+    "AuditLogListResponse",
     # vault
     "CreateVaultParams",
     "StoredEntry",

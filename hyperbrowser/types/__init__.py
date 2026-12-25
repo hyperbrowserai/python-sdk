@@ -5,6 +5,7 @@ known request keys to their wire aliases while leaving user-owned mappings, such
 as JSON Schema objects, untouched.
 """
 
+from .audit_log import AuditLogListParams
 from .credential import (
     CredentialFillField,
     FillCredentialParams,
@@ -231,6 +232,7 @@ from .web import (
 __all__ = [
     "CredentialFillField",
     "FillCredentialParams",
+    "AuditLogListParams",
     "CreateVaultParams",
     "StoredEntry",
     "UpdateVaultParams",
