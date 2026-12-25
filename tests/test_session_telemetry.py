@@ -10,7 +10,10 @@ from hyperbrowser import AsyncHyperbrowser, Hyperbrowser
 from hyperbrowser.exceptions import HyperbrowserError
 from hyperbrowser.models import (
     CreateSessionParams,
+    SessionConsoleLogListParams,
+    SessionNetworkCallListParams,
     SessionOtlpExportParams,
+    SessionTelemetryListParams,
     SessionTelemetryStreamParams,
     SessionTraceContext,
     SetOtlpDestinationParams,
@@ -237,6 +240,13 @@ def test_a_connection_dropped_at_once_is_resumed_but_not_forever(sdk):
         [("lastEventId", seq)] for seq in ("5", "5", "6")
     ]
 
+    # There is no position to resume from yet.
+    calls.clear()
+    outcomes.append(streamed(": ping\n\n"))
+    with pytest.raises(HyperbrowserError, match="before it started"):
+        follow()
+    assert len(calls) == 1
+
     # OPENING repeats the position.
     calls.clear()
     outcomes += [streamed(OPENING, error=dropped) for _ in range(12)]
@@ -399,6 +409,43 @@ def test_export_destination(sdk):
     assert saved.destination.header_names == ["x-api-key"]
     assert result.success is False
     assert result.results[1].error == "timed out"
+
+
+def test_pydantic_requests(sdk):
+    client, call, _, calls, outcomes = sdk
+    empty = {"events": [], "nextSeq": 0, "hasMore": False, "oldestSeq": None}
+    outcomes += [
+        httpx.Response(200, json={**empty, "bufferExpired": False}),
+        httpx.Response(200, json={"consoleLogs": [], "pages": []}),
+        httpx.Response(200, json={"networkCalls": [], "pages": []}),
+        httpx.Response(200, json={"destination": DESTINATION}),
+    ]
+    sessions = client.sessions
+    call(sessions.telemetry.list, "s-1", SessionTelemetryListParams(after_seq=3))
+    call(
+        sessions.console_logs.list,
+        "s-1",
+        SessionConsoleLogListParams(log_levels=["error"]),
+    )
+    call(
+        sessions.network_calls.list,
+        "s-1",
+        SessionNetworkCallListParams(status_codes=["4xx"]),
+    )
+    call(
+        client.telemetry.destination.set,
+        SetOtlpDestinationParams(endpoint="https://otel.example.com", headers={}),
+    )
+    assert [query(c) for c in calls] == [
+        [("afterSeq", "3")],
+        [("logLevels", "error")],
+        [("statusCodes", "4xx")],
+        [],
+    ]
+    assert json.loads(calls[3].content) == {
+        "endpoint": "https://otel.example.com",
+        "headers": {},
+    }
 
 
 def test_header_values_stay_out_of_the_repr():

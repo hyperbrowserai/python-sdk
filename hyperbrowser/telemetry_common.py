@@ -79,14 +79,18 @@ class TelemetryStreamState:
 
     def opened(self) -> None:
         """The API accepted the connection."""
-        self._connected = True
         self._opened = True
+        # Without a position to resume from, reconnecting would skip what
+        # happened in between.
+        if "lastEventId" in self._query or "replay" in self._query:
+            self._connected = True
 
     def received(self, seq: int) -> None:
         # The API repeats the position when it accepts a connection.
         self._progressed |= self._query.get("lastEventId") != seq
         self._query = {k: v for k, v in self._query.items() if k != "replay"}
         self._query["lastEventId"] = seq
+        self._connected = True
 
     def next_delay(
         self, error: Optional[HyperbrowserError], refused: bool = False
@@ -99,6 +103,12 @@ class TelemetryStreamState:
             raise error
         if not self._reconnect:
             return None
+        if not self._connected:
+            raise HyperbrowserError(
+                "The API closed the telemetry stream before it started",
+                retryable=True,
+                service="control",
+            )
         # A connection that brought nothing new and was dropped at once is a
         # failure too. One that outlasted the idle timeout was kept alive by
         # the API.
