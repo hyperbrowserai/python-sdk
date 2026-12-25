@@ -83,8 +83,8 @@ for item in client.sessions.telemetry.stream(
 ```
 
 The loop ends when the session does. A dropped connection is resumed after
-the last event received; a gap in `seq` means that events in between are no longer
-kept. Without `replay` or `last_event_id`, one that drops before the API
+the last event received. Without filters, a gap in `seq` means that events in
+between are no longer kept. Without `replay` or `last_event_id`, one that drops before the API
 has sent a position to resume from raises an error instead. To resume in another
 process, pass the last `seq` as `last_event_id`. `sessions.telemetry.list` reads the most recent events instead.
 With `AsyncHyperbrowser`, use `async for`. Console text and URLs are written by

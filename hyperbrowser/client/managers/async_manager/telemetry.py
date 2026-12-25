@@ -49,8 +49,9 @@ class SessionTelemetryManager:
 
         Starts at new events; a session that has already closed is replayed
         from its oldest event still kept. A dropped connection is resumed
-        after the last event received, up to 10 failed attempts in a row; a gap
-        in ``seq`` means that events in between are no longer kept.
+        after the last event received, up to 10 failed attempts in a row.
+        Without filters, a gap in ``seq`` means that events in between are no
+        longer kept.
         Without ``replay`` or ``last_event_id``, one that drops before the API
         has sent a position to resume from raises an error instead.
         """
