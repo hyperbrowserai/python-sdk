@@ -35,6 +35,9 @@ def valid_sync_parity_requests(client: Hyperbrowser) -> None:
     client.sessions.upload_file("session", BytesIO(b"data"), "example.txt")
     client.sessions.upload_file("session", b"data", file_name="example.txt")
     client.computer_action.click_at_cursor("session", "right", 2, True, ["CTRL"])
+    client.computer_action.move_mouse("session", 1, 2, smooth=True, duration_ms=400)
+    client.sessions.create({"name": "bot", "tags": {"env": "prod"}})
+    client.sessions.list({"tag": ["env:prod"]})
     ClaudeComputerUseTool.runnable(
         client, {"task": "Read a page", "session_options": {"use_proxy": False}}
     )

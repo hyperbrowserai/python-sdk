@@ -48,6 +48,11 @@ class ClickActionParams(BaseModel):
     return_screenshot: bool = Field(
         serialization_alias="returnScreenshot", default=False
     )
+    smooth: Optional[bool] = None
+    """Move the pointer along a curved path instead of jumping."""
+    duration_ms: Optional[int] = Field(serialization_alias="durationMs", default=None)
+    """How long the smooth movement takes, 50 to 5000 ms. By default it
+    depends on the distance. Ignored without smooth."""
 
 
 class DragActionParams(BaseModel):
@@ -61,6 +66,11 @@ class DragActionParams(BaseModel):
     return_screenshot: bool = Field(
         serialization_alias="returnScreenshot", default=False
     )
+    smooth: Optional[bool] = None
+    """Move the pointer along a curved path instead of jumping."""
+    duration_ms: Optional[int] = Field(serialization_alias="durationMs", default=None)
+    """How long the whole smooth drag takes, 50 to 10000 ms. By default it
+    depends on the distance. Ignored without smooth."""
 
 
 class PressKeysActionParams(BaseModel):
@@ -98,6 +108,14 @@ class MouseDownActionParams(BaseModel):
     return_screenshot: bool = Field(
         serialization_alias="returnScreenshot", default=False
     )
+    x: Optional[int] = None
+    """With smooth, and together with y: move here before pressing."""
+    y: Optional[int] = None
+    smooth: Optional[bool] = None
+    """Move the pointer along a curved path instead of jumping."""
+    duration_ms: Optional[int] = Field(serialization_alias="durationMs", default=None)
+    """How long the smooth movement takes, 50 to 5000 ms. By default it
+    depends on the distance. Ignored without smooth."""
 
 
 class MouseUpActionParams(BaseModel):
@@ -123,6 +141,11 @@ class MoveMouseActionParams(BaseModel):
     return_screenshot: bool = Field(
         serialization_alias="returnScreenshot", default=False
     )
+    smooth: Optional[bool] = None
+    """Move the pointer along a curved path instead of jumping."""
+    duration_ms: Optional[int] = Field(serialization_alias="durationMs", default=None)
+    """How long the smooth movement takes, 50 to 5000 ms. By default it
+    depends on the distance. Ignored without smooth."""
 
 
 class ScreenshotActionParams(BaseModel):
@@ -158,6 +181,11 @@ class ScrollActionParams(BaseModel):
     return_screenshot: bool = Field(
         serialization_alias="returnScreenshot", default=False
     )
+    smooth: Optional[bool] = None
+    """Move the pointer along a curved path instead of jumping."""
+    duration_ms: Optional[int] = Field(serialization_alias="durationMs", default=None)
+    """How long the smooth movement takes, 50 to 5000 ms. By default it
+    depends on the distance. Ignored without smooth."""
 
 
 class ScrollAtCursorActionParams(BaseModel):
@@ -184,6 +212,13 @@ class TypeTextActionParams(BaseModel):
     return_screenshot: bool = Field(
         serialization_alias="returnScreenshot", default=False
     )
+    smooth: Optional[bool] = None
+    """Type with uneven, human-like pauses."""
+    delay_ms: Optional[int] = Field(serialization_alias="delayMs", default=None)
+    """A fixed pause after each character, 0 to 1000 ms. Ignored with smooth."""
+    typo_chance: Optional[float] = Field(serialization_alias="typoChance", default=None)
+    """The chance per letter or digit, 0 to 0.10, of typing a neighbouring key
+    and correcting it. Ignored without smooth."""
 
 
 class GetClipboardTextActionParams(BaseModel):

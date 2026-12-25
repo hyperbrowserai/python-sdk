@@ -25,6 +25,8 @@ class ClickActionParams(TypedDict, total=False):
     num_clicks: int
     keys: List[str]
     return_screenshot: bool
+    smooth: Optional[bool]
+    duration_ms: Optional[int]
 
 
 class DragActionParams(TypedDict, total=False):
@@ -34,6 +36,8 @@ class DragActionParams(TypedDict, total=False):
     path: Required[List[Coordinate]]
     keys: List[str]
     return_screenshot: bool
+    smooth: Optional[bool]
+    duration_ms: Optional[int]
 
 
 class PressKeysActionParams(TypedDict, total=False):
@@ -59,6 +63,10 @@ class MouseDownActionParams(TypedDict, total=False):
     action: Required[Literal["mouse_down"]]
     button: ComputerActionMouseButton
     return_screenshot: bool
+    x: Optional[int]
+    y: Optional[int]
+    smooth: Optional[bool]
+    duration_ms: Optional[int]
 
 
 class MouseUpActionParams(TypedDict, total=False):
@@ -76,6 +84,8 @@ class MoveMouseActionParams(TypedDict, total=False):
     x: Required[int]
     y: Required[int]
     return_screenshot: bool
+    smooth: Optional[bool]
+    duration_ms: Optional[int]
 
 
 class ScreenshotActionParams(TypedDict):
@@ -101,6 +111,8 @@ class ScrollActionParams(TypedDict, total=False):
     scroll_x: Required[int]
     scroll_y: Required[int]
     return_screenshot: bool
+    smooth: Optional[bool]
+    duration_ms: Optional[int]
 
 
 class ScrollAtCursorActionParams(TypedDict, total=False):
@@ -119,6 +131,9 @@ class TypeTextActionParams(TypedDict, total=False):
     action: Required[Literal["type_text"]]
     text: Required[str]
     return_screenshot: bool
+    smooth: Optional[bool]
+    delay_ms: Optional[int]
+    typo_chance: Optional[float]
 
 
 class GetClipboardTextActionParams(TypedDict, total=False):

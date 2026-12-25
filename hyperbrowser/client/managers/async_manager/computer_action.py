@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from typing import Union, List, Optional
 
+from hyperbrowser.client._input_duration import input_duration_seconds
 from hyperbrowser.client._request import coerce_request, dump_request
 from hyperbrowser.models import (
     SessionDetail,
@@ -86,9 +87,14 @@ class ComputerActionManager:
         if not session.computer_action_endpoint:
             raise ValueError("Computer action endpoint not available for this session")
 
+        options = {}
+        input_duration = input_duration_seconds(payload)
+        if input_duration:
+            options["timeout"] = self._client.timeout + input_duration
         response = await self._client.transport.post(
             session.computer_action_endpoint,
             data=payload,
+            **options,
         )
         return ComputerActionResponse(**response.data)
 
@@ -101,6 +107,8 @@ class ComputerActionManager:
         num_clicks: int = 1,
         return_screenshot: bool = False,
         keys: Optional[List[str]] = None,
+        smooth: Optional[bool] = None,
+        duration_ms: Optional[int] = None,
     ) -> ComputerActionResponse:
         params = ClickActionParams(
             x=x,
@@ -109,6 +117,8 @@ class ComputerActionManager:
             num_clicks=num_clicks,
             keys=keys,
             return_screenshot=return_screenshot,
+            smooth=smooth,
+            duration_ms=duration_ms,
         )
         return await self._execute_request(session, params)
 
@@ -133,8 +143,17 @@ class ComputerActionManager:
         session: Union[SessionDetail, str],
         text: str,
         return_screenshot: bool = False,
+        smooth: Optional[bool] = None,
+        delay_ms: Optional[int] = None,
+        typo_chance: Optional[float] = None,
     ) -> ComputerActionResponse:
-        params = TypeTextActionParams(text=text, return_screenshot=return_screenshot)
+        params = TypeTextActionParams(
+            text=text,
+            return_screenshot=return_screenshot,
+            smooth=smooth,
+            delay_ms=delay_ms,
+            typo_chance=typo_chance,
+        )
         return await self._execute_request(session, params)
 
     async def screenshot(
@@ -178,9 +197,18 @@ class ComputerActionManager:
         session: Union[SessionDetail, str],
         button: ComputerActionMouseButton = "left",
         return_screenshot: bool = False,
+        x: Optional[int] = None,
+        y: Optional[int] = None,
+        smooth: Optional[bool] = None,
+        duration_ms: Optional[int] = None,
     ) -> ComputerActionResponse:
         params = MouseDownActionParams(
-            button=button, return_screenshot=return_screenshot
+            button=button,
+            return_screenshot=return_screenshot,
+            x=x,
+            y=y,
+            smooth=smooth,
+            duration_ms=duration_ms,
         )
         return await self._execute_request(session, params)
 
@@ -199,6 +227,8 @@ class ComputerActionManager:
         path: List[Union[CoordinateDict, Coordinate]],
         return_screenshot: bool = False,
         keys: Optional[List[str]] = None,
+        smooth: Optional[bool] = None,
+        duration_ms: Optional[int] = None,
     ) -> ComputerActionResponse:
         params = DragActionParams(
             path=[
@@ -207,6 +237,8 @@ class ComputerActionManager:
             ],
             return_screenshot=return_screenshot,
             keys=keys,
+            smooth=smooth,
+            duration_ms=duration_ms,
         )
         return await self._execute_request(session, params)
 
@@ -216,8 +248,16 @@ class ComputerActionManager:
         x: int,
         y: int,
         return_screenshot: bool = False,
+        smooth: Optional[bool] = None,
+        duration_ms: Optional[int] = None,
     ) -> ComputerActionResponse:
-        params = MoveMouseActionParams(x=x, y=y, return_screenshot=return_screenshot)
+        params = MoveMouseActionParams(
+            x=x,
+            y=y,
+            return_screenshot=return_screenshot,
+            smooth=smooth,
+            duration_ms=duration_ms,
+        )
         return await self._execute_request(session, params)
 
     async def scroll(
@@ -229,6 +269,8 @@ class ComputerActionManager:
         scroll_y: int,
         return_screenshot: bool = False,
         keys: Optional[List[str]] = None,
+        smooth: Optional[bool] = None,
+        duration_ms: Optional[int] = None,
     ) -> ComputerActionResponse:
         params = ScrollActionParams(
             x=x,
@@ -237,6 +279,8 @@ class ComputerActionManager:
             scroll_y=scroll_y,
             keys=keys,
             return_screenshot=return_screenshot,
+            smooth=smooth,
+            duration_ms=duration_ms,
         )
         return await self._execute_request(session, params)
 
