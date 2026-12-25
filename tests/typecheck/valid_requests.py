@@ -658,6 +658,17 @@ def valid_webmcp_requests(client: Hyperbrowser) -> None:
     client.sessions.webmcp.cancel("session", handle.invocation_id)
 
 
+def valid_session_code_requests(client: Hyperbrowser) -> None:
+    from hyperbrowser.models import PlaywrightExecuteParams
+
+    client.sessions.playwright.execute("s", {"code": "1", "target_id": "t"})
+    client.sessions.playwright.execute("s", PlaywrightExecuteParams(code="1"))
+
+
+async def valid_async_session_code_requests(client: AsyncHyperbrowser) -> None:
+    (await client.sessions.playwright.execute("s", {"code": "1"})).success
+
+
 async def valid_async_webmcp_requests(client: AsyncHyperbrowser) -> None:
     await client.sessions.create({"enable_web_mcp": True})
     tools = await client.sessions.webmcp.list_tools("session")

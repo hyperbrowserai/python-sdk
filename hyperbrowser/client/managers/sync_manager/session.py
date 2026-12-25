@@ -9,6 +9,7 @@ from .sandboxes.sandbox_processes import SandboxProcessHandle, SandboxProcessesA
 from .sandboxes.sandbox_terminal import SandboxTerminalApi
 from .sandboxes.sandbox_transport import RuntimeTransport
 from .session_credentials import SessionCredentialsManager
+from .session_code import SessionPlaywrightManager
 from .webmcp import WebMCPManager
 
 from hyperbrowser.client._request import coerce_request, dump_request
@@ -250,6 +251,7 @@ class SessionManager:
     def __init__(self, client):
         self._client = client
         self.event_logs = SessionEventLogsManager(client)
+        self.playwright = SessionPlaywrightManager(client)
         self.webmcp = WebMCPManager(client)
         self.credentials = SessionCredentialsManager(client)
 

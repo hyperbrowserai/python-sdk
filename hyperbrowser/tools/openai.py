@@ -11,6 +11,8 @@ from hyperbrowser.tools.schema import (
     FILL_CREDENTIAL_SCHEMA,
     OPENAI_CUA_DESCRIPTION,
     OPENAI_CUA_SCHEMA,
+    PLAYWRIGHT_EXECUTE_DESCRIPTION,
+    PLAYWRIGHT_EXECUTE_SCHEMA,
     SCRAPE_SCHEMA,
     SCREENSHOT_SCHEMA,
 )
@@ -139,6 +141,17 @@ FILL_CREDENTIAL_TOOL_OPENAI: ChatCompletionToolParam = {
         "name": "fill_credential",
         "description": FILL_CREDENTIAL_DESCRIPTION,
         "parameters": FILL_CREDENTIAL_SCHEMA,
+        "strict": True,
+    },
+}
+
+
+PLAYWRIGHT_EXECUTE_TOOL_OPENAI: ChatCompletionToolParam = {
+    "type": "function",
+    "function": {
+        "name": "playwright_execute",
+        "description": PLAYWRIGHT_EXECUTE_DESCRIPTION,
+        "parameters": PLAYWRIGHT_EXECUTE_SCHEMA,
         "strict": True,
     },
 }

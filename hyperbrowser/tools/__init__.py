@@ -1,6 +1,8 @@
 import json
 from typing import Any, Dict, Mapping, Union, cast
 
+from pydantic import ValidationError
+
 from hyperbrowser import Hyperbrowser, AsyncHyperbrowser
 from hyperbrowser.exceptions import HyperbrowserError
 from hyperbrowser.models import (
@@ -8,6 +10,10 @@ from hyperbrowser.models import (
     StartCuaTaskParams as LegacyStartCuaTaskParams,
 )
 from hyperbrowser.models.credential import CredentialFillResult
+from hyperbrowser.models.session_code import (
+    PlaywrightExecuteParams,
+    PlaywrightExecuteResponse,
+)
 from hyperbrowser.types import (
     StartBrowserUseTaskParams,
     StartClaudeComputerUseTaskParams,
@@ -24,6 +30,7 @@ from .openai import (
     EXTRACT_TOOL_OPENAI,
     FILL_CREDENTIAL_TOOL_OPENAI,
     OPENAI_CUA_TOOL_OPENAI,
+    PLAYWRIGHT_EXECUTE_TOOL_OPENAI,
     SCRAPE_TOOL_OPENAI,
     SCREENSHOT_TOOL_OPENAI,
     CRAWL_TOOL_OPENAI,
@@ -34,6 +41,7 @@ from .anthropic import (
     EXTRACT_TOOL_ANTHROPIC,
     FILL_CREDENTIAL_TOOL_ANTHROPIC,
     OPENAI_CUA_TOOL_ANTHROPIC,
+    PLAYWRIGHT_EXECUTE_TOOL_ANTHROPIC,
     SCRAPE_TOOL_ANTHROPIC,
     SCREENSHOT_TOOL_ANTHROPIC,
     CRAWL_TOOL_ANTHROPIC,
@@ -244,7 +252,7 @@ def _fill_credential_result_text(result: CredentialFillResult) -> str:
     )
 
 
-def _fill_credential_error_text(error: HyperbrowserError) -> str:
+def _error_text(error: HyperbrowserError) -> str:
     details = error.details
     if error.status_code is not None and isinstance(details, dict):
         # API errors keep the whole response body; the model needs only the
@@ -293,7 +301,7 @@ class CredentialFillTool:
                 session_id, cast(Any, _fill_credential_request(params))
             )
         except HyperbrowserError as error:
-            return _fill_credential_error_text(error)
+            return _error_text(error)
         return _fill_credential_result_text(result)
 
     @staticmethod
@@ -305,12 +313,77 @@ class CredentialFillTool:
                 session_id, cast(Any, _fill_credential_request(params))
             )
         except HyperbrowserError as error:
-            return _fill_credential_error_text(error)
+            return _error_text(error)
         return _fill_credential_result_text(result)
+
+
+def _playwright_request(params: Any) -> PlaywrightExecuteParams:
+    if not isinstance(params, Mapping):
+        # Fails validation, so the model gets an invalid_request error.
+        params = {}
+    if params.get("target_id") is None:
+        # As results spell it. Ignoring it would run the code in another tab.
+        params = {**params, "target_id": params.get("targetId")}
+    # Only what the tool offers.
+    # Null is how strict mode says "not given".
+    given = {
+        key: params[key]
+        for key in ("code", "target_id", "timeout_seconds")
+        if params.get(key) is not None
+    }
+    try:
+        return PlaywrightExecuteParams.model_validate(given)
+    except ValidationError as error:
+        raise HyperbrowserError(str(error), code="invalid_request", retryable=False)
+
+
+def _playwright_result_text(result: PlaywrightExecuteResponse) -> str:
+    # What the API sent, so code that returned null still shows a null result.
+    return result.model_dump_json(by_alias=True, exclude_unset=True)
+
+
+class PlaywrightExecuteTool:
+    """Let a model run Playwright code in a browser session. Not generally
+    available yet.
+
+    The application binds the session::
+
+        result = PlaywrightExecuteTool.runnable(hb, session.id, tool_input)
+
+    The result is JSON text for the model. API errors, and arguments the model
+    got wrong, are returned as ``{"error": {"code", "message", "retryable",
+    "details"}}`` instead of raised.
+    """
+
+    openai_tool_definition = PLAYWRIGHT_EXECUTE_TOOL_OPENAI
+    anthropic_tool_definition = PLAYWRIGHT_EXECUTE_TOOL_ANTHROPIC
+
+    @staticmethod
+    def runnable(hb: Hyperbrowser, session_id: str, params: Mapping[str, Any]) -> str:
+        try:
+            result = hb.sessions.playwright.execute(
+                session_id, _playwright_request(params)
+            )
+        except HyperbrowserError as error:
+            return _error_text(error)
+        return _playwright_result_text(result)
+
+    @staticmethod
+    async def async_runnable(
+        hb: AsyncHyperbrowser, session_id: str, params: Mapping[str, Any]
+    ) -> str:
+        try:
+            result = await hb.sessions.playwright.execute(
+                session_id, _playwright_request(params)
+            )
+        except HyperbrowserError as error:
+            return _error_text(error)
+        return _playwright_result_text(result)
 
 
 __all__ = [
     "CredentialFillTool",
+    "PlaywrightExecuteTool",
     "FILL_CREDENTIAL_DESCRIPTION",
     "FILL_CREDENTIAL_SCHEMA",
     "FILL_CREDENTIAL_TOOL_ANTHROPIC",
