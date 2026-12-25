@@ -224,7 +224,7 @@ def test_stream_reports_a_refusal(sdk):
 
 def test_an_event_that_cannot_be_parsed_is_not_retried(sdk):
     _, _, follow, calls, outcomes = sdk
-    for data in ("{", "{}"):
+    for data in ("{", "{}", "[]", "1"):
         calls.clear()
         outcomes.append(streamed(f"id: 6\ndata: {data}\n\n"))
         with pytest.raises(HyperbrowserError):

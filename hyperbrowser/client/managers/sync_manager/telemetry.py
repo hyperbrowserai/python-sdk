@@ -89,7 +89,7 @@ class SessionTelemetryManager:
                                 yield envelope
             except Exception as cause:
                 # An event that can't be parsed would only be sent again.
-                refused = refused or isinstance(cause, ValueError)
+                refused = refused or isinstance(cause, (ValueError, TypeError))
                 error = normalize_network_error(
                     cause,
                     "control",
