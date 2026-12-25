@@ -5,6 +5,11 @@ known request keys to their wire aliases while leaving user-owned mappings, such
 as JSON Schema objects, untouched.
 """
 
+from .telemetry import (
+    SessionTelemetryListParams,
+    SessionTelemetryStreamParams,
+    SetOtlpDestinationParams,
+)
 from .credential import (
     CredentialFillField,
     FillCredentialParams,
@@ -167,6 +172,8 @@ from .session import (
     SessionStatus,
     StartSessionFromSnapshotParams,
     WebBotAuthParams,
+    SessionOtlpExportParams,
+    SessionTraceContext,
     ProxyRoute,
     UpdateSessionProfileParams,
     UpdateSessionProxyLocationParams,
@@ -377,6 +384,11 @@ __all__ = [
     "SessionStatus",
     "StartSessionFromSnapshotParams",
     "WebBotAuthParams",
+    "SessionOtlpExportParams",
+    "SessionTraceContext",
+    "SessionTelemetryListParams",
+    "SessionTelemetryStreamParams",
+    "SetOtlpDestinationParams",
     "ProxyRoute",
     "UpdateSessionProfileParams",
     "UpdateSessionProxyLocationParams",

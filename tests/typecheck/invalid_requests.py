@@ -196,3 +196,14 @@ def invalid_customer_protected_requests(client: Hyperbrowser) -> None:
     sandbox = client.sandboxes.get("s")
     sandbox.exec("x", vault={"name": "v", "unwrapped": {"A": {"version": 1}}})  # M,P
     sandbox.exec("x", secrets={"A": {"name": "a", "unwrapped": 1}})  # M,P
+
+
+def invalid_telemetry_requests(client: Hyperbrowser) -> None:
+    client.sessions.create({"telemetry_stream": "yes"})  # M,P
+    client.sessions.telemetry.stream("s", {"lastEventId": 4})  # M,P
+    client.sessions.telemetry.list("s", {"order": "newest"})  # M,P
+    client.telemetry.destination.set({"signals": ["logs"]})  # M,P
+
+
+async def invalid_async_telemetry_requests(client: AsyncHyperbrowser) -> None:
+    client.sessions.telemetry.stream("s", {"replay": "some"})  # M,P

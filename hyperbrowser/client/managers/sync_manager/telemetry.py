@@ -1,0 +1,159 @@
+import time
+from typing import Iterator, Optional, Union
+from urllib.parse import quote
+
+from hyperbrowser.client._request import dump_request
+from hyperbrowser.models.telemetry import (
+    OtlpDestinationDeleteResult,
+    OtlpDestinationResponse,
+    OtlpDestinationTestResult,
+    SessionTelemetryEnvelope,
+    SessionTelemetryListParams,
+    SessionTelemetryListResponse,
+    SessionTelemetryStreamParams,
+    SetOtlpDestinationParams,
+)
+from hyperbrowser.sandbox_common import normalize_network_error, request_context
+from hyperbrowser.telemetry_common import (
+    DESTINATION_TEST_TIMEOUT_SECONDS,
+    TelemetryFrameParser,
+    TelemetryStreamState,
+    is_refusal,
+)
+from hyperbrowser.types.telemetry import (
+    SessionTelemetryListParams as SessionTelemetryListParamsDict,
+    SessionTelemetryStreamParams as SessionTelemetryStreamParamsDict,
+    SetOtlpDestinationParams as SetOtlpDestinationParamsDict,
+)
+
+
+class SessionTelemetryManager:
+    """Live events of sessions created with ``telemetry_stream=True``."""
+
+    def __init__(self, client):
+        self._client = client
+
+    def _url(self, session_id: str, suffix: str) -> str:
+        return self._client._build_url(
+            f"/session/{quote(session_id, safe='')}/telemetry/{suffix}"
+        )
+
+    def stream(
+        self,
+        session_id: str,
+        params: Optional[
+            Union[SessionTelemetryStreamParamsDict, SessionTelemetryStreamParams]
+        ] = None,
+    ) -> Iterator[SessionTelemetryEnvelope]:
+        """Yield the session's events as they happen, until the session ends.
+
+        Starts at new events; a session that has already closed is replayed
+        from its oldest event still kept. A dropped connection is resumed
+        after the last event received, up to 10 failed attempts in a row.
+        Without filters, a gap in ``seq`` means that events in between are no
+        longer kept.
+        Without ``replay`` or ``last_event_id``, one that drops before the API
+        has sent a position to resume from raises an error instead.
+        """
+        state = TelemetryStreamState(params)
+        url = self._url(session_id, "stream")
+        transport = self._client.transport
+        while True:
+            error = None
+            refused = False
+            try:
+                with transport.client.stream(
+                    "GET",
+                    url,
+                    params=state.query(),
+                    headers={"Accept": "text/event-stream"},
+                    timeout=state.timeout(self._client.timeout),
+                ) as response:
+                    if response.status_code == 204:
+                        # Nothing further will come.
+                        return
+                    if response.status_code != 200:
+                        refused = is_refusal(response.status_code)
+                        response.read()
+                        transport._handle_response(response)
+                    state.opened()
+                    parser = TelemetryFrameParser()
+                    for chunk in response.iter_bytes():
+                        for seq, envelope in parser.feed(chunk):
+                            state.received(seq)
+                            if envelope is not None:
+                                yield envelope
+            except Exception as cause:
+                # An event that can't be parsed would only be sent again.
+                refused = refused or isinstance(cause, (ValueError, TypeError))
+                error = normalize_network_error(
+                    cause,
+                    "control",
+                    "Telemetry stream failed",
+                    request_context("GET", url),
+                )
+            delay = state.next_delay(error, refused)
+            if delay is None:
+                return
+            time.sleep(delay)
+
+    def list(
+        self,
+        session_id: str,
+        params: Optional[
+            Union[SessionTelemetryListParamsDict, SessionTelemetryListParams]
+        ] = None,
+    ) -> SessionTelemetryListResponse:
+        """The session's most recent events, a page at a time."""
+        response = self._client.transport.get(
+            self._url(session_id, "events"),
+            params=dump_request(
+                params if params is not None else {}, SessionTelemetryListParams
+            ),
+        )
+        return SessionTelemetryListResponse(**response.data)
+
+
+class TelemetryDestinationManager:
+    """The team's OpenTelemetry destination. A team has one."""
+
+    def __init__(self, client):
+        self._client = client
+        self._url = client._build_url("/telemetry/destination")
+
+    def get(self) -> OtlpDestinationResponse:
+        """``destination`` is None when none is set."""
+        response = self._client.transport.get(self._url)
+        return OtlpDestinationResponse(**response.data)
+
+    def set(
+        self,
+        params: Union[SetOtlpDestinationParamsDict, SetOtlpDestinationParams],
+    ) -> OtlpDestinationResponse:
+        """Create the destination, or replace it."""
+        response = self._client.transport.put(
+            self._url, data=dump_request(params, SetOtlpDestinationParams)
+        )
+        return OtlpDestinationResponse(**response.data)
+
+    def delete(self) -> OtlpDestinationDeleteResult:
+        """Delete the destination; sessions stop being exported."""
+        response = self._client.transport.delete(self._url)
+        return OtlpDestinationDeleteResult(**response.data)
+
+    def test(self) -> OtlpDestinationTestResult:
+        """Send one test log and one test trace the way a session's telemetry
+        is sent. A destination that refuses them is reported in the result,
+        not raised."""
+        response = self._client.transport.post(
+            f"{self._url}/test",
+            timeout=max(self._client.timeout, DESTINATION_TEST_TIMEOUT_SECONDS),
+        )
+        return OtlpDestinationTestResult(**response.data)
+
+
+class TelemetryManager:
+    """Export of session telemetry over OpenTelemetry."""
+
+    def __init__(self, client):
+        self.destination = TelemetryDestinationManager(client)

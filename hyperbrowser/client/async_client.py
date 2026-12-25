@@ -15,6 +15,7 @@ from .managers.async_manager.vault import VaultManager
 from .managers.async_manager.scrape import ScrapeManager
 from .managers.async_manager.session import SessionManager
 from .managers.async_manager.team import TeamManager
+from .managers.async_manager.telemetry import TelemetryManager
 from .managers.async_manager.computer_action import ComputerActionManager
 from .managers.async_manager.volume import VolumeManager
 
@@ -53,6 +54,7 @@ class AsyncHyperbrowser(HyperbrowserBase):
         self.volumes = VolumeManager(self)
         self.secrets = SecretManager(self)
         self.vaults = VaultManager(self)
+        self.telemetry = TelemetryManager(self)
 
     async def close(self) -> None:
         await self.transport.close()

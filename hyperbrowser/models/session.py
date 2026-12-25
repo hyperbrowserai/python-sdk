@@ -527,6 +527,18 @@ class ProxyRoute(BaseModel):
     """
 
 
+class SessionOtlpExportParams(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    enabled: Optional[bool] = None
+
+
+class SessionTraceContext(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    traceparent: str
+
+
 class CreateSessionParams(BaseModel):
     """
     Parameters for creating a new browser session.
@@ -536,6 +548,23 @@ class CreateSessionParams(BaseModel):
         populate_by_alias=True,
     )
 
+    telemetry_stream: Optional[bool] = Field(
+        default=None, serialization_alias="telemetryStream"
+    )
+    """Keep the session's events so sessions.telemetry.stream and
+    sessions.telemetry.list can read them, until 15 minutes after the last
+    one. Has to be enabled for your team.
+    """
+    otlp_export: Optional[SessionOtlpExportParams] = Field(
+        default=None, serialization_alias="otlpExport"
+    )
+    """Whether the session is exported to the team's OpenTelemetry destination
+    (client.telemetry.destination). On by default once there is one.
+    """
+    trace_context: Optional[SessionTraceContext] = Field(
+        default=None, serialization_alias="traceContext"
+    )
+    """Makes the session's exported spans children of this span of yours."""
     enable_web_mcp: Optional[bool] = Field(
         default=None, serialization_alias="enableWebMcp"
     )
