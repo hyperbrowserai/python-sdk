@@ -209,6 +209,7 @@ class CreateSessionParams(TypedDict, total=False):
     show_scrollbars: Optional[bool]
     live_view_ttl_seconds: Optional[int]
     replace_native_elements: Optional[bool]
+    # Deprecated: accepted for compatibility only; ignored by the server.
     disable_post_quantum_key_agreement: Optional[bool]
     disable_software_webgl: Optional[bool]
     enable_webgl_fingerprinting: Optional[bool]  # Deprecated: ignored by the server

@@ -195,6 +195,7 @@ class SessionLaunchState(BaseModel):
     disable_post_quantum_key_agreement: Optional[bool] = Field(
         default=None, alias="disablePostQuantumKeyAgreement"
     )
+    """Deprecated: accepted for compatibility only; ignored by the server."""
     disable_software_webgl: Optional[bool] = Field(
         default=None, alias="disableSoftwareWebGL"
     )
@@ -667,6 +668,7 @@ class CreateSessionParams(BaseModel):
     disable_post_quantum_key_agreement: Optional[bool] = Field(
         default=None, serialization_alias="disablePostQuantumKeyAgreement"
     )
+    """Deprecated: accepted for compatibility only; ignored by the server."""
     disable_software_webgl: Optional[bool] = Field(
         default=None, serialization_alias="disableSoftwareWebGL"
     )
