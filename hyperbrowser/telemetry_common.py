@@ -1,6 +1,7 @@
 """What the sync and async telemetry streams share: parsing and reconnecting."""
 
 import json
+import time
 from typing import Any, Dict, Iterator, Optional, Tuple
 
 import httpx
@@ -63,6 +64,7 @@ class TelemetryStreamState:
         self._connected = False
         self._failures = 0
         self._delay = RETRY_MIN_SECONDS
+        self._opened_at: Optional[float] = None
 
     def query(self) -> Dict[str, Any]:
         """The parameters of the next connection."""
@@ -74,17 +76,16 @@ class TelemetryStreamState:
     def opened(self) -> None:
         """The API accepted the connection."""
         self._failures = 0
+        self._opened_at = time.monotonic()
         # Without a position to resume from, reconnecting would skip what
         # happened in between.
         if "lastEventId" in self._query or "replay" in self._query:
             self._connected = True
 
-    def received(self, seq: int, is_event: bool) -> None:
+    def received(self, seq: int) -> None:
         self._query = {k: v for k, v in self._query.items() if k != "replay"}
         self._query["lastEventId"] = seq
         self._connected = True
-        if is_event:
-            self._delay = RETRY_MIN_SECONDS
 
     def next_delay(
         self, error: Optional[HyperbrowserError], refused: bool = False
@@ -106,9 +107,14 @@ class TelemetryStreamState:
         self._failures += 1
         if error is not None and self._failures > MAX_FAILURES_IN_A_ROW:
             raise error
+        # A connection that is dropped at once doesn't shorten the wait again.
+        if (
+            self._opened_at is not None
+            and time.monotonic() - self._opened_at > self._delay
+        ):
+            self._delay = RETRY_MIN_SECONDS
+        self._opened_at = None
         delay = self._delay
-        # Only an event shortens the wait again: a connection may be accepted
-        # and dropped at once.
         self._delay = min(delay * 2, RETRY_MAX_SECONDS)
         return delay
 

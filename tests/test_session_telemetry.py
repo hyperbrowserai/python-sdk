@@ -266,16 +266,18 @@ def test_a_connection_dropped_at_once_is_resumed_and_starts_the_count_over(sdk):
     assert len(calls) == 21
 
 
-def test_the_wait_doubles_until_an_event_arrives():
+def test_the_wait_doubles_when_connections_are_dropped_at_once(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(telemetry_common.time, "monotonic", lambda: now[0])
     state = telemetry_common.TelemetryStreamState({"last_event_id": 5})
 
-    def dropped(is_event):
+    def lasted(seconds):
         state.opened()
-        state.received(5, is_event)
+        now[0] += seconds
         return state.next_delay(None)
 
-    assert [dropped(False) for _ in range(7)] == [1, 2, 4, 8, 16, 30, 30]
-    assert [dropped(True), dropped(True), dropped(False)] == [1, 1, 2]
+    assert [lasted(0) for _ in range(7)] == [1, 2, 4, 8, 16, 30, 30]
+    assert [lasted(3600), lasted(3600), lasted(0)] == [1, 1, 2]
 
 
 def test_stream_without_reconnecting(sdk):
