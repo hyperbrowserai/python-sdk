@@ -84,7 +84,7 @@ class SessionTelemetryManager:
                     parser = TelemetryFrameParser()
                     for chunk in response.iter_bytes():
                         for seq, envelope in parser.feed(chunk):
-                            state.received(seq)
+                            state.received(seq, envelope is not None)
                             if envelope is not None:
                                 yield envelope
             except Exception as cause:

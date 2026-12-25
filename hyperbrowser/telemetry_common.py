@@ -62,6 +62,7 @@ class TelemetryStreamState:
         self._reconnect = request.reconnect
         self._connected = False
         self._failures = 0
+        self._delay = RETRY_MIN_SECONDS
 
     def query(self) -> Dict[str, Any]:
         """The parameters of the next connection."""
@@ -78,10 +79,12 @@ class TelemetryStreamState:
         if "lastEventId" in self._query or "replay" in self._query:
             self._connected = True
 
-    def received(self, seq: int) -> None:
+    def received(self, seq: int, is_event: bool) -> None:
         self._query = {k: v for k, v in self._query.items() if k != "replay"}
         self._query["lastEventId"] = seq
         self._connected = True
+        if is_event:
+            self._delay = RETRY_MIN_SECONDS
 
     def next_delay(
         self, error: Optional[HyperbrowserError], refused: bool = False
@@ -103,7 +106,11 @@ class TelemetryStreamState:
         self._failures += 1
         if error is not None and self._failures > MAX_FAILURES_IN_A_ROW:
             raise error
-        return min(RETRY_MIN_SECONDS * 2 ** (self._failures - 1), RETRY_MAX_SECONDS)
+        delay = self._delay
+        # Only an event shortens the wait again: a connection may be accepted
+        # and dropped at once.
+        self._delay = min(delay * 2, RETRY_MAX_SECONDS)
+        return delay
 
 
 def is_refusal(status_code: int) -> bool:
