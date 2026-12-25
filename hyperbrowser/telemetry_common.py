@@ -1,6 +1,7 @@
 """What the sync and async telemetry streams share: parsing and reconnecting."""
 
 import json
+import time
 from typing import Any, Dict, Iterator, Optional, Tuple
 
 import httpx
@@ -62,18 +63,30 @@ class TelemetryStreamState:
         self._reconnect = request.reconnect
         self._connected = False
         self._failures = 0
+        self._started_at = 0.0
+        self._opened = False
+        self._progressed = False
 
     def query(self) -> Dict[str, Any]:
+        """The parameters of the next connection."""
+        self._started_at = time.monotonic()
+        self._opened = False
+        self._progressed = False
         return self._query
 
     def timeout(self, connect_timeout: float) -> httpx.Timeout:
         return httpx.Timeout(connect_timeout, read=IDLE_TIMEOUT_SECONDS)
 
+    def opened(self) -> None:
+        """The API accepted the connection."""
+        self._connected = True
+        self._opened = True
+
     def received(self, seq: int) -> None:
+        # The API repeats the position when it accepts a connection.
+        self._progressed |= self._query.get("lastEventId") != seq
         self._query = {k: v for k, v in self._query.items() if k != "replay"}
         self._query["lastEventId"] = seq
-        self._connected = True
-        self._failures = 0
 
     def next_delay(
         self, error: Optional[HyperbrowserError], refused: bool = False
@@ -86,6 +99,12 @@ class TelemetryStreamState:
             raise error
         if not self._reconnect:
             return None
+        # A connection that brought nothing new and was dropped at once is a
+        # failure too. One that outlasted the idle timeout was kept alive by
+        # the API.
+        lasted = time.monotonic() - self._started_at >= 2 * IDLE_TIMEOUT_SECONDS
+        if self._progressed or (self._opened and lasted):
+            self._failures = 0
         self._failures += 1
         if self._failures > MAX_FAILURES_IN_A_ROW:
             raise error or HyperbrowserError(

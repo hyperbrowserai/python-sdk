@@ -78,6 +78,7 @@ class SessionTelemetryManager:
                         refused = is_refusal(response.status_code)
                         await response.aread()
                         await transport._handle_response(response)
+                    state.opened()
                     parser = TelemetryFrameParser()
                     async for chunk in response.aiter_bytes():
                         for seq, envelope in parser.feed(chunk):
