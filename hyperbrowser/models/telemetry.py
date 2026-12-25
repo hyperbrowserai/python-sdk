@@ -62,7 +62,7 @@ class SessionTelemetryEvent(BaseModel):
     """Unix milliseconds."""
     session_id: str = Field(alias="sessionId")
     page_id: Optional[str] = Field(default=None, alias="pageId")
-    """The tab's CDP target ID, for events that happen in a tab."""
+    """The tab's CDP target ID, on tab, CAPTCHA and credential events."""
     truncated: bool = False
     data: Dict[str, Any] = Field(default_factory=dict)
 
