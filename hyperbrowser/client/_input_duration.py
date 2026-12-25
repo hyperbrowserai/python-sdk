@@ -1,10 +1,12 @@
 from typing import Any, Mapping
 
-# The longest an action may run; the session refuses anything longer.
-MAX_ACTION_SECONDS = 15 * 60
+# The session refuses an action it estimates at over 15 minutes. The estimate is
+# an average, so an accepted one can take somewhat longer.
+MAX_ACTION_SECONDS = 20 * 60
 # The longest a smooth move takes when the caller doesn't set a duration.
 MAX_AUTOMATIC_MOVE_SECONDS = 2
-# More than the average pause after any character of smooth typing.
+# More than the average pause after any character of smooth typing, typos
+# included.
 SMOOTH_CHARACTER_SECONDS = 0.6
 # What sending one character costs on top of the caller's own delay.
 CHARACTER_OVERHEAD_SECONDS = 0.05

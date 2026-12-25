@@ -93,8 +93,8 @@ def test_the_request_timeout_outlasts_slow_typing(send):
     assert send("type_text", "x" * 100, delay_ms=1000)[1] >= 10 + 100
     assert send("type_text", "x" * 100, delay_ms=0)[1] > 10
     assert send("type_text", "." * 100, smooth=True)[1] >= 10 + 52.5
-    # The session never accepts more than 15 minutes of input.
-    assert send("type_text", "x" * 20_000, delay_ms=1000)[1] == 10 + 900
+    # The session accepts up to an estimated 15 minutes, so 20 leaves room.
+    assert send("type_text", "x" * 20_000, delay_ms=1000)[1] == 10 + 1200
 
 
 def test_a_disabled_timeout_stays_disabled(send, http_client):
