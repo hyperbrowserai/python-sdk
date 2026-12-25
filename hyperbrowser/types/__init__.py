@@ -11,6 +11,9 @@ from .credential import (
     OnePasswordFillSource,
 )
 from .vault import (
+    CollectionFieldParams,
+    CollectionLinkListParams,
+    CreateCollectionLinkParams,
     CreateVaultParams,
     StoredEntry,
     UpdateVaultParams,
@@ -231,6 +234,9 @@ from .web import (
 __all__ = [
     "CredentialFillField",
     "FillCredentialParams",
+    "CollectionFieldParams",
+    "CollectionLinkListParams",
+    "CreateCollectionLinkParams",
     "CreateVaultParams",
     "StoredEntry",
     "UpdateVaultParams",

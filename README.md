@@ -289,6 +289,51 @@ Things to know:
     1Password policy errors come from the API. Inspect the status, code (when
     supplied) and details; schema errors may have no machine code.
 
+### Collect a login from your user
+
+To store a login that belongs to someone else, send them a one-time link to a
+hosted page. The values are encrypted in their browser, no method returns them,
+and browser sessions can only fill them on the allowed origins; sandboxes can't
+receive them. Your code can still read a value from the page it is filled into,
+so the hosted page tells your user that you can use their account and see what
+they enter. Managed login is enabled per team and site: apply under Browsers >
+Managed login in the dashboard.
+
+```python
+vault = client.vaults.create({"name": "customer-42-github"})
+link = client.vaults.collection_links.create(
+    vault.id,
+    {
+        "fields": [
+            {"entry": "USERNAME", "type": "username"},
+            {"entry": "PASSWORD", "type": "password"},
+            {"entry": "OTP", "type": "totp", "required": False},
+        ],
+        "allowed_origins": ["https://github.com"],
+    },
+)
+# Send link.url to your user. It's returned only here, and anyone who has it
+# can submit the form, so don't log it.
+
+done = client.vaults.collection_links.wait_for_completion(link.id)
+if done.status == "completed":
+    client.sessions.create({"credentials": [{"vault": vault.name}]})
+```
+
+- `wait_for_completion` returns when the link is `completed`, `expired` or
+  `revoked`; `timeout` (seconds) makes it give up sooner, with the code
+  `wait_timeout`. `list(vault)`, `get(link_id)` and `revoke(link_id)` manage
+  links.
+- Links last 30 minutes unless `expires_in_seconds` (300-86400) says otherwise.
+  A vault can have 20 open links.
+- A link asks for a `username`, a `password` and a `totp` setup key, each at most
+  once.
+- `allowed_origins` is required when the vault doesn't have an entry yet. To
+  replace a collected login, create another link for the same entries.
+- A collected login belongs to its vault entry and keeps only the newest value.
+  Removing the entry or deleting the vault deletes it.
+- Collected secrets have `browser_only` set.
+
 ### Fill from 1Password
 
 A fill can also type fields of a 1Password vault, read with a 1Password

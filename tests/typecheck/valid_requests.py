@@ -781,6 +781,22 @@ def valid_credential_requests(client: Hyperbrowser) -> None:
     listing = client.vaults.list({"search": "git", "limit": 10})
     print(listing.total_count, client.vaults.get("github-login").id)
     client.vaults.delete("github-login")
+    link = client.vaults.collection_links.create(
+        "github-login",
+        {
+            "fields": [
+                {"entry": "PASSWORD", "type": "password"},
+                {"entry": "OTP", "type": "totp", "required": False},
+            ],
+            "allowed_origins": ["https://github.com"],
+            "expires_in_seconds": 600,
+        },
+    )
+    print(link.url)
+    links = client.vaults.collection_links.list("github-login", {"limit": 5})
+    print([item.status for item in links.collection_links])
+    client.vaults.collection_links.wait_for_completion(link.id, timeout=60)
+    client.vaults.collection_links.revoke(link.id)
 
     sandbox = client.sandboxes.create(
         {

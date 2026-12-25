@@ -27,6 +27,7 @@ from ....vaults_common import (
     update_vault_body,
     vault_not_found_error,
 )
+from .collection_link import CollectionLinkManager
 from .secret import SecretManager
 
 
@@ -46,6 +47,7 @@ class VaultManager:
         self._client = client
         # Vault routes share the secrets routes' errors and retries.
         self._control = SecretManager(client)
+        self.collection_links = CollectionLinkManager(self._control, self._resolve_id)
 
     async def list(
         self,
@@ -91,7 +93,8 @@ class VaultManager:
         return Vault(**payload)
 
     async def delete(self, vault: str) -> VaultDeleteResult:
-        """Delete a vault. Its secrets are kept."""
+        """Delete a vault. Its secrets are kept, except values collected from
+        your user: those are deleted too."""
         vault_id = (await self._resolve(vault))[1]
         payload = await self._control._request("DELETE", f"/vaults/{vault_id}")
         return VaultDeleteResult(**payload)
@@ -139,3 +142,6 @@ class VaultManager:
             if item.name == key:
                 return item, item.id
         raise vault_not_found_error(key)
+
+    async def _resolve_id(self, key: str) -> str:
+        return (await self._resolve(key))[1]

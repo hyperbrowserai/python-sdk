@@ -152,6 +152,7 @@ def invalid_credential_requests(client: Hyperbrowser) -> None:
     client.secrets.create({"name": "github", "allowed_origins": "https://x.io"})  # M,P
     client.vaults.create({"name": "v", "entries": {"A": {"version": 1}}})  # M,P
     client.vaults.create({"name": "v", "source": {"type": "1password"}})  # M,P
+    client.vaults.collection_links.create("v", {"fields": [{"entry": "A", "type": "secret"}]})  # M,P
     client.vaults.update("v", {"entries": {"A": {"item": "i", "field": "f"}}})  # M,P
     client.sandboxes.create({"image_name": "node", "one_password": {"token": "t", "vault": "v"}})  # M,P
     client.sandboxes.create({"image_name": "node", "onePassword": {"token": "t", "vault": "v", "fields": {}}})  # M,P

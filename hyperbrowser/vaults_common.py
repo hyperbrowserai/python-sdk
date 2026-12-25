@@ -1,10 +1,17 @@
 """Vault request rules shared by the sync and async clients."""
 
-from typing import Any, Dict
+import time
+from typing import Any, Dict, Optional
+from urllib.parse import quote
 
 from .client._request import coerce_request
 from .exceptions import HyperbrowserError
-from .models.vault import CreateVaultParams, StoredEntry, UpdateVaultParams
+from .models.vault import (
+    CreateVaultParams,
+    StoredEntry,
+    UpdateVaultParams,
+)
+from .secrets_common import invalid_request
 
 
 def _entry_body(entry: StoredEntry) -> Dict[str, Any]:
@@ -55,3 +62,27 @@ def vault_not_found_error(key: str) -> HyperbrowserError:
         retryable=False,
         service="control",
     )
+
+
+def collection_link_path(link_id: str) -> str:
+    link_id = link_id.strip() if isinstance(link_id, str) else ""
+    if not link_id:
+        raise invalid_request("A collection link ID is required")
+    return f"/collection-links/{quote(link_id, safe='')}"
+
+
+def link_poll_delay(
+    link_id: str, deadline: Optional[float], poll_interval: float
+) -> float:
+    """Seconds until a pending link's next check; raises past the deadline."""
+    if deadline is None:
+        return poll_interval
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise HyperbrowserError(
+            f"Collection link {link_id} is still pending",
+            code="wait_timeout",
+            retryable=True,
+            service="control",
+        )
+    return min(poll_interval, remaining)

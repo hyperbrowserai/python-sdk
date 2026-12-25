@@ -521,6 +521,14 @@ from .sandbox import (
 )
 from .team import TeamCreditInfo
 from .vault import (
+    CollectionFieldParams,
+    CollectionFieldType,
+    CollectionLink,
+    CollectionLinkField,
+    CollectionLinkListParams,
+    CollectionLinkListResponse,
+    CreateCollectionLinkParams,
+    CreatedCollectionLink,
     CreateVaultParams,
     StoredEntry,
     UpdateVaultParams,
@@ -722,6 +730,14 @@ __all__ = [
     "ProfileListResponse",
     "ProfileResponse",
     # vault
+    "CollectionFieldParams",
+    "CollectionFieldType",
+    "CollectionLink",
+    "CollectionLinkField",
+    "CollectionLinkListParams",
+    "CollectionLinkListResponse",
+    "CreateCollectionLinkParams",
+    "CreatedCollectionLink",
     "CreateVaultParams",
     "StoredEntry",
     "UpdateVaultParams",

@@ -316,6 +316,9 @@ class Secret(SecretBaseModel):
     metadata: SecretMetadata = Field(default_factory=SecretMetadata)
     # One of SecretProtection; kept as str like ``type``.
     protection: str = "platform"
+    # Collected from your user with vaults.collection_links: browser sessions
+    # can fill it, but it can't be passed to sandboxes.
+    browser_only: bool = Field(default=False, alias="browserOnly")
     encryption_context: str = Field(alias="encryptionContext")
     latest_version: Optional[int] = Field(default=None, alias="latestVersion")
     created_at: Optional[datetime] = Field(default=None, alias="createdAt")

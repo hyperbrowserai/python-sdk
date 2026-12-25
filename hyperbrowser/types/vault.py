@@ -1,6 +1,6 @@
 """Typed dictionary requests for vaults."""
 
-from typing import Dict, Literal, Optional, Union
+from typing import Dict, List, Literal, Optional, Union
 
 from typing_extensions import Required, TypedDict
 
@@ -52,7 +52,35 @@ class VaultListParams(TypedDict, total=False):
     search: Optional[str]
 
 
+class CollectionFieldParams(TypedDict, total=False):
+    """One input on a collection link's page, stored as the vault entry it
+    names. ``required`` defaults to true."""
+
+    entry: Required[str]
+    type: Required[Literal["username", "password", "totp"]]
+    required: Optional[bool]
+
+
+class CreateCollectionLinkParams(TypedDict, total=False):
+    """A new collection link. ``allowed_origins`` is needed when the vault
+    doesn't have one of the entries yet."""
+
+    fields: Required[List[CollectionFieldParams]]
+    allowed_origins: Optional[List[str]]
+    expires_in_seconds: Optional[int]
+
+
+class CollectionLinkListParams(TypedDict, total=False):
+    """Pagination for listing a vault's collection links."""
+
+    page: Optional[int]
+    limit: Optional[int]
+
+
 __all__ = [
+    "CollectionFieldParams",
+    "CollectionLinkListParams",
+    "CreateCollectionLinkParams",
     "CreateVaultParams",
     "StoredEntry",
     "UpdateVaultParams",
