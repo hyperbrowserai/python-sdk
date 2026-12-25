@@ -2,6 +2,7 @@ import asyncio
 import inspect
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from hyperbrowser.client.managers.async_manager.computer_action import (
@@ -14,8 +15,13 @@ from hyperbrowser.client.managers.sync_manager.computer_action import (
 SESSION = SimpleNamespace(computer_action_endpoint="https://session.example/action")
 
 
+@pytest.fixture
+def http_client():
+    return SimpleNamespace(timeout=httpx.Timeout(10))
+
+
 @pytest.fixture(params=[ComputerActionManager, AsyncComputerActionManager])
-def send(request):
+def send(request, http_client):
     """Runs an action and returns the body and the timeout that were sent."""
     calls = []
 
@@ -27,8 +33,10 @@ def send(request):
         return post(endpoint, **kwargs)
 
     is_async = request.param is AsyncComputerActionManager
-    transport = SimpleNamespace(post=async_post if is_async else post)
-    manager = request.param(SimpleNamespace(transport=transport, timeout=10))
+    transport = SimpleNamespace(
+        post=async_post if is_async else post, client=http_client
+    )
+    manager = request.param(SimpleNamespace(transport=transport))
 
     def run(name, *args, **kwargs):
         result = getattr(manager, name)(SESSION, *args, **kwargs)
@@ -83,6 +91,12 @@ def test_typing_sends_its_pacing(send):
 
 def test_the_request_timeout_outlasts_slow_typing(send):
     assert send("type_text", "x" * 100, delay_ms=1000)[1] >= 10 + 100
+    assert send("type_text", "x" * 100, delay_ms=0)[1] > 10
     assert send("type_text", "." * 100, smooth=True)[1] >= 10 + 52.5
-    # The session never accepts more than 15 minutes of input.
-    assert send("type_text", "x" * 20_000, delay_ms=1000)[1] == 10 + 900
+    # The session accepts up to an estimated 15 minutes, so 20 leaves room.
+    assert send("type_text", "x" * 20_000, delay_ms=1000)[1] == 10 + 1200
+
+
+def test_a_disabled_timeout_stays_disabled(send, http_client):
+    http_client.timeout = httpx.Timeout(None)
+    assert send("type_text", "x" * 100, smooth=True)[1] is None

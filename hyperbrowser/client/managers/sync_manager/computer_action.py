@@ -90,7 +90,10 @@ class ComputerActionManager:
         options = {}
         input_duration = input_duration_seconds(payload)
         if input_duration:
-            options["timeout"] = self._client.timeout + input_duration
+            # None when the caller turned timeouts off, which must stay off.
+            timeout = self._client.transport.client.timeout.read
+            if timeout is not None:
+                options["timeout"] = timeout + input_duration
         response = self._client.transport.post(
             session.computer_action_endpoint,
             data=payload,
