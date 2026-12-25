@@ -147,6 +147,8 @@ class SessionLaunchState(BaseModel):
     enable_web_mcp: Optional[bool] = Field(default=None, alias="enableWebMcp")
     web_bot_auth: Optional[SessionWebBotAuth] = Field(default=None, alias="webBotAuth")
     """Present only for a session that signs its requests with Web Bot Auth."""
+    start_url: Optional[str] = Field(default=None, alias="startUrl")
+    """The page the browser was asked to open when it started."""
 
     use_ultra_stealth: Optional[bool] = Field(default=None, alias="useUltraStealth")
     use_stealth: Optional[bool] = Field(default=None, alias="useStealth")
@@ -234,6 +236,9 @@ class Session(BaseModel):
     )
 
     id: str
+    name: Optional[str] = None
+    """The name given at creation. Methods that take a session ID accept it too."""
+    tags: Optional[Dict[str, str]] = None
     team_id: str = Field(alias="teamId")
     status: SessionStatus
     created_at: datetime = Field(alias="createdAt")
@@ -364,6 +369,11 @@ class SessionListParams(BaseModel):
     )
 
     status: Optional[SessionStatus] = Field(default=None, exclude=None)
+    name: Optional[str] = None
+    """Only sessions with exactly this name."""
+    tag: Optional[Union[str, List[str]]] = None
+    """Only sessions with this tag: "key:value", or "key" for any value. With
+    several, sessions must have all of them."""
     page: int = Field(default=1, ge=1)
     limit: int = Field(default=10, ge=1)
 
@@ -536,6 +546,21 @@ class CreateSessionParams(BaseModel):
         populate_by_alias=True,
     )
 
+    name: Optional[str] = None
+    """A name for the session, up to 255 letters, digits, ".", "_" and "-". It
+    must be unique among your team's active sessions: if it is taken, creation
+    fails with status 409 and the code SESSION_NAME_IN_USE. Methods that take a
+    session ID accept the name too.
+    """
+    tags: Optional[Dict[str, str]] = None
+    """Up to 50 labels to find the session by. Don't put secrets or personal
+    data in them.
+    """
+    start_url: Optional[str] = Field(default=None, serialization_alias="startUrl")
+    """An http or https page for the browser to open when it starts. The session
+    is returned without waiting for the page to load, and is created even if the
+    page fails: see the start_url_failed event log.
+    """
     enable_web_mcp: Optional[bool] = Field(
         default=None, serialization_alias="enableWebMcp"
     )

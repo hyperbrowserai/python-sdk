@@ -31,6 +31,7 @@ SessionEventLogType = Literal[
     "captcha_error",
     "file_downloaded",
     "tab_opened",
+    "start_url_failed",
     "credential_filled",
     "credential_fill_refused",
 ]

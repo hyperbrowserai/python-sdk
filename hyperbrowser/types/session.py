@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional, Union
+from typing import Dict, List, Literal, Optional, Union
 
 from typing_extensions import Required, TypeAlias, TypedDict
 
@@ -75,6 +75,8 @@ class SessionListParams(TypedDict, total=False):
     """Filters and pagination for listing browser sessions."""
 
     status: Optional[SessionStatus]
+    name: Optional[str]
+    tag: Optional[Union[str, List[str]]]
     page: int
     limit: int
 
@@ -160,6 +162,9 @@ SessionCredentialInput: TypeAlias = Union[
 class CreateSessionParams(TypedDict, total=False):
     """Configuration for creating a browser session."""
 
+    name: Optional[str]
+    tags: Optional[Dict[str, str]]
+    start_url: Optional[str]
     enable_web_mcp: Optional[bool]
     web_bot_auth: Optional[Union[bool, WebBotAuthParams]]
     proxy_routes: Optional[List[ProxyRoute]]
