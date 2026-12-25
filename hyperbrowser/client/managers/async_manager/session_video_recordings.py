@@ -129,6 +129,7 @@ class SessionVideoRecordingsManager:
 
         Returns when its status is "completed" or "failed", so check which.
         Raises HyperbrowserError when timeout_seconds passes first.
+        The time is checked after each poll, so a slow request can run past it.
         """
         deadline = time.monotonic() + timeout_seconds
         while True:
