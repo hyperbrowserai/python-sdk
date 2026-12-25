@@ -34,7 +34,6 @@ def _link(status="pending", **overrides):
                 }
             ],
             "successUrl": None,
-            "errorUrl": None,
             "expiresAt": "2030-01-01T00:00:00.000Z",
             "completedAt": None,
             "createdAt": "2029-12-31T23:30:00.000Z",
@@ -116,53 +115,12 @@ def test_waiting_returns_the_finished_link(sdk, status):
     assert len(calls) == 3
 
 
-class _ScriptedControl:
-    """Answers requests from ``outcomes``, repeating the last one."""
-
-    def __init__(self, is_async, outcomes):
-        self.calls = 0
-        self._outcomes = outcomes
-        self._request = self._async_request if is_async else self._next
-
-    def _next(self, *args, **kwargs):
-        self.calls += 1
-        outcome = self._outcomes[min(self.calls, len(self._outcomes)) - 1]
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    async def _async_request(self, *args, **kwargs):
-        return self._next()
-
-
-def _wait(sdk, outcomes, **kwargs):
-    client, call, _, _ = sdk
-    links = client.vaults.collection_links
-    control = _ScriptedControl("async_manager" in type(links).__module__, outcomes)
-    links._control = control
-    try:
-        result = call(links.wait_for_completion, LINK_ID, poll_interval=0.001, **kwargs)
-    except HyperbrowserError as error:
-        result = error
-    return result, control.calls
-
-
-def test_waiting_survives_a_brief_outage_only(sdk):
-    outage = HyperbrowserError("unavailable", status_code=503, retryable=True)
-    done, _ = _wait(sdk, [_link(), outage, outage, _link("completed")])
-    assert done.status == "completed"
-
-    error, calls = _wait(sdk, [outage])
-    assert (error.status_code, calls) == (503, 5)
-
-    missing = HyperbrowserError("not found", status_code=404, retryable=False)
-    error, calls = _wait(sdk, [missing])
-    assert (error.status_code, calls) == (404, 1)
-
-
 def test_waiting_stops_at_the_timeout(sdk):
-    error, _ = _wait(sdk, [_link()], timeout=0.01)
-    assert error.code == "wait_timeout"
+    client, call, _, outcomes = sdk
+    respond(outcomes, _link())
+    with pytest.raises(HyperbrowserError) as error:
+        call(client.vaults.collection_links.wait_for_completion, LINK_ID, timeout=0)
+    assert error.value.code == "wait_timeout"
 
 
 def test_collected_secrets_say_so():

@@ -328,7 +328,9 @@ if done.status == "completed":
   A vault can have 20 open links.
 - `allowed_origins` is required when the vault doesn't have an entry yet. To
   replace a collected login, create another link for the same entries.
-- `success_url` and `error_url` must be on one of your team's redirect origins,
+- Deleting the vault deletes the collected values too, unless another vault
+  holds them.
+- `success_url` must be on one of your team's redirect origins,
   set in the dashboard.
 - Collected secrets have `browser_only` set, and `collected_as` names the field
   type.

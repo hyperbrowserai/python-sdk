@@ -2,7 +2,6 @@ import time
 from typing import Callable, Optional, Union
 
 from ..._request import dump_request
-from ....exceptions import HyperbrowserError
 from ....models.vault import (
     CollectionLink,
     CollectionLinkListParams,
@@ -12,7 +11,7 @@ from ....models.vault import (
 )
 from ....types import CollectionLinkListParams as CollectionLinkListParamsDict
 from ....types import CreateCollectionLinkParams as CreateCollectionLinkParamsDict
-from ....vaults_common import CollectionLinkWait, collection_link_path
+from ....vaults_common import collection_link_path, link_poll_delay
 from .secret import SecretManager
 
 
@@ -88,13 +87,9 @@ class CollectionLinkManager:
         this waits as long as the link lasts; with one, it raises a
         ``HyperbrowserError`` with the code ``wait_timeout``.
         """
-        wait = CollectionLinkWait(link_id, timeout, poll_interval)
+        deadline = None if timeout is None else time.monotonic() + timeout
         while True:
-            try:
-                link = self.get(link_id)
-                if wait.is_done(link):
-                    return link
-            except HyperbrowserError as error:
-                if wait.is_fatal(error):
-                    raise
-            time.sleep(wait.next_delay())
+            link = self.get(link_id)
+            if link.status != "pending":
+                return link
+            time.sleep(link_poll_delay(link_id, deadline, poll_interval))

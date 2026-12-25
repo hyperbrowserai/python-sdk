@@ -200,8 +200,8 @@ class CreateCollectionLinkParams(SecretBaseModel):
     """A new collection link.
 
     ``allowed_origins`` are where the values may be filled, needed when the
-    vault doesn't have one of the entries yet. ``success_url`` and
-    ``error_url`` must be on one of your team's redirect origins.
+    vault doesn't have one of the entries yet. ``success_url`` must be on one
+    of your team's redirect origins.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -215,7 +215,6 @@ class CreateCollectionLinkParams(SecretBaseModel):
         default=None, serialization_alias="expiresInSeconds"
     )
     success_url: Optional[str] = Field(default=None, serialization_alias="successUrl")
-    error_url: Optional[str] = Field(default=None, serialization_alias="errorUrl")
 
 
 class CollectionLinkListParams(SecretBaseModel):
@@ -243,7 +242,6 @@ class CollectionLink(SecretBaseModel):
     site_name: Optional[str] = Field(default=None, alias="siteName")
     fields: List[CollectionLinkField] = Field(default_factory=list)
     success_url: Optional[str] = Field(default=None, alias="successUrl")
-    error_url: Optional[str] = Field(default=None, alias="errorUrl")
     expires_at: Optional[datetime] = Field(default=None, alias="expiresAt")
     completed_at: Optional[datetime] = Field(default=None, alias="completedAt")
     created_at: Optional[datetime] = Field(default=None, alias="createdAt")

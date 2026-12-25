@@ -91,7 +91,8 @@ class VaultManager:
         return Vault(**payload)
 
     def delete(self, vault: str) -> VaultDeleteResult:
-        """Delete a vault. Its secrets are kept."""
+        """Delete a vault. Its secrets are kept, except values collected from
+        your user that no other vault holds: those are deleted too."""
         vault_id = (self._resolve(vault))[1]
         payload = self._control._request("DELETE", f"/vaults/{vault_id}")
         return VaultDeleteResult(**payload)

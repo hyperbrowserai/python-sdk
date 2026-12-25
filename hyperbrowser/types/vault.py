@@ -71,7 +71,6 @@ class CreateCollectionLinkParams(TypedDict, total=False):
     site_name: Optional[str]
     expires_in_seconds: Optional[int]
     success_url: Optional[str]
-    error_url: Optional[str]
 
 
 class CollectionLinkListParams(TypedDict, total=False):

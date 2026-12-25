@@ -7,16 +7,11 @@ from urllib.parse import quote
 from .client._request import coerce_request
 from .exceptions import HyperbrowserError
 from .models.vault import (
-    CollectionLink,
     CreateVaultParams,
     StoredEntry,
     UpdateVaultParams,
 )
 from .secrets_common import invalid_request
-
-# Failed checks in a row that end a wait for a collection link; each was
-# already retried by the request itself.
-MAX_LINK_POLL_FAILURES = 5
 
 
 def _entry_body(entry: StoredEntry) -> Dict[str, Any]:
@@ -76,38 +71,18 @@ def collection_link_path(link_id: str) -> str:
     return f"/collection-links/{quote(link_id, safe='')}"
 
 
-class CollectionLinkWait:
-    """The rules for polling a collection link, shared by both clients."""
-
-    def __init__(self, link_id: str, timeout: Optional[float], poll_interval: float):
-        if timeout is not None and timeout < 0:
-            raise invalid_request("timeout must not be negative")
-        if poll_interval <= 0:
-            raise invalid_request("poll_interval must be positive")
-        self._link_id = link_id
-        self._poll_interval = poll_interval
-        self._deadline = None if timeout is None else time.monotonic() + timeout
-        self._failures = 0
-
-    def is_done(self, link: CollectionLink) -> bool:
-        self._failures = 0
-        return link.status != "pending"
-
-    def is_fatal(self, error: HyperbrowserError) -> bool:
-        """A wait can last hours, so a brief outage doesn't end it."""
-        self._failures += 1
-        return not error.retryable or self._failures >= MAX_LINK_POLL_FAILURES
-
-    def next_delay(self) -> float:
-        """Seconds until the next check; raises once the timeout has passed."""
-        if self._deadline is None:
-            return self._poll_interval
-        remaining = self._deadline - time.monotonic()
-        if remaining <= 0:
-            raise HyperbrowserError(
-                f"Collection link {self._link_id} is still pending",
-                code="wait_timeout",
-                retryable=True,
-                service="control",
-            )
-        return min(self._poll_interval, remaining)
+def link_poll_delay(
+    link_id: str, deadline: Optional[float], poll_interval: float
+) -> float:
+    """Seconds until a pending link's next check; raises past the deadline."""
+    if deadline is None:
+        return poll_interval
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise HyperbrowserError(
+            f"Collection link {link_id} is still pending",
+            code="wait_timeout",
+            retryable=True,
+            service="control",
+        )
+    return min(poll_interval, remaining)
