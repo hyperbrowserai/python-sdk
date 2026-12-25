@@ -28,8 +28,6 @@ SessionTelemetryEventType = Union[
         "captcha_solved",
         "captcha_error",
         "file_downloaded",
-        "downloads_archive_completed",
-        "downloads_archive_failed",
         "credential_filled",
         "credential_fill_refused",
         "agent_step",
@@ -38,8 +36,6 @@ SessionTelemetryEventType = Union[
     ],
     str,
 ]
-SessionConsoleLogLevel = Literal["log", "debug", "info", "error", "warning"]
-HttpMethod = Literal["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"]
 OtlpSignal = Literal["logs", "traces"]
 SortOrder = Literal["asc", "desc"]
 
@@ -65,35 +61,8 @@ class SessionTelemetryListParams(TypedDict, total=False):
     types: Optional[List[SessionTelemetryEventType]]
     categories: Optional[List[SessionTelemetryCategory]]
     after_seq: Optional[int]
-    before_seq: Optional[int]
     limit: Optional[int]
     order: Optional[SortOrder]
-
-
-class SessionConsoleLogListParams(TypedDict, total=False):
-    """Filters for console logs; ``limit`` is 1-10,000 (default 1,000)."""
-
-    log_levels: Optional[List[SessionConsoleLogLevel]]
-    search: Optional[str]
-    after_timestamp: Optional[int]
-    before_timestamp: Optional[int]
-    order: Optional[SortOrder]
-    limit: Optional[int]
-
-
-class SessionNetworkCallListParams(TypedDict, total=False):
-    """Filters for network calls; ``limit`` is 1-10,000 (default 1,000).
-
-    ``status_codes`` takes exact codes such as "404", or "2xx" to "5xx".
-    """
-
-    methods: Optional[List[HttpMethod]]
-    status_codes: Optional[List[str]]
-    search: Optional[str]
-    after_timestamp: Optional[int]
-    before_timestamp: Optional[int]
-    order: Optional[SortOrder]
-    limit: Optional[int]
 
 
 class SetOtlpDestinationParams(TypedDict, total=False):
@@ -110,8 +79,6 @@ class SetOtlpDestinationParams(TypedDict, total=False):
 
 
 __all__ = [
-    "SessionConsoleLogListParams",
-    "SessionNetworkCallListParams",
     "SessionTelemetryListParams",
     "SessionTelemetryStreamParams",
     "SetOtlpDestinationParams",

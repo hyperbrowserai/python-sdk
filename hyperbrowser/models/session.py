@@ -537,7 +537,6 @@ class SessionTraceContext(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     traceparent: str
-    tracestate: Optional[str] = None
 
 
 class CreateSessionParams(BaseModel):
@@ -553,8 +552,8 @@ class CreateSessionParams(BaseModel):
         default=None, serialization_alias="telemetryStream"
     )
     """Keep the session's events so sessions.telemetry.stream and
-    sessions.telemetry.list can read them, until an hour after the last one.
-    Has to be enabled for your team.
+    sessions.telemetry.list can read them, until 15 minutes after the last
+    one. Has to be enabled for your team.
     """
     otlp_export: Optional[SessionOtlpExportParams] = Field(
         default=None, serialization_alias="otlpExport"

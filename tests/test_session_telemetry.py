@@ -10,8 +10,6 @@ from hyperbrowser import AsyncHyperbrowser, Hyperbrowser
 from hyperbrowser.exceptions import HyperbrowserError
 from hyperbrowser.models import (
     CreateSessionParams,
-    SessionConsoleLogListParams,
-    SessionNetworkCallListParams,
     SessionOtlpExportParams,
     SessionTelemetryListParams,
     SessionTelemetryStreamParams,
@@ -29,15 +27,6 @@ DESTINATION = {
     "consecutiveFailures": 0,
     "lastError": None,
     "lastErrorAt": None,
-    "createdAt": "2026-12-01T00:00:00.000Z",
-    "updatedAt": "2026-12-01T00:00:00.000Z",
-}
-PAGE = {
-    "id": "p-1",
-    "sessionId": "s-1",
-    "teamId": "t-1",
-    "url": "https://example.com",
-    "timestamp": "1767000000000",
     "createdAt": "2026-12-01T00:00:00.000Z",
     "updatedAt": "2026-12-01T00:00:00.000Z",
 }
@@ -331,65 +320,17 @@ def test_recent_events(sdk):
     page = call(
         client.sessions.telemetry.list,
         "s/1",
-        {"after_seq": 0, "before_seq": 9, "limit": 1, "order": "desc"},
+        {"after_seq": 0, "limit": 1, "order": "desc"},
     )
     assert calls[0].url.raw_path.startswith(b"/api/session/s%2F1/telemetry/events?")
     assert query(calls[0]) == [
         ("afterSeq", "0"),
-        ("beforeSeq", "9"),
         ("limit", "1"),
         ("order", "desc"),
     ]
     assert page.events[0].seq == 6
     assert (page.next_seq, page.has_more, page.oldest_seq) == (6, True, 2)
     assert page.buffer_expired is False
-
-
-def test_stored_console_logs_and_network_calls(sdk):
-    client, call, _, calls, outcomes = sdk
-    record = {k: v for k, v in PAGE.items() if k != "url"}
-    log = {**record, "pageId": "p-1", "log": "boom", "logLevel": "error"}
-    network_call = {
-        **PAGE,
-        "pageId": None,
-        "method": "GET",
-        "statusCode": 404,
-        "timing": None,
-        "requestBodySize": None,
-        "responseBodySize": "12",
-        "requestContentType": None,
-        "responseContentType": "text/html",
-    }
-    outcomes += [
-        httpx.Response(200, json={"consoleLogs": [log], "pages": [PAGE]}),
-        httpx.Response(200, json={"networkCalls": [network_call], "pages": [PAGE]}),
-    ]
-    logs = call(
-        client.sessions.console_logs.list,
-        "s-1",
-        {"log_levels": ["error", "warning"], "after_timestamp": 5},
-    )
-    network = call(
-        client.sessions.network_calls.list,
-        "s-1",
-        {"status_codes": ["4xx"], "methods": ["GET"], "search": "a b"},
-    )
-    assert calls[0].url.path == "/api/session/s-1/console"
-    assert query(calls[0]) == [
-        ("logLevels", "error"),
-        ("logLevels", "warning"),
-        ("afterTimestamp", "5"),
-    ]
-    assert calls[1].url.path == "/api/session/s-1/network"
-    assert query(calls[1]) == [
-        ("methods", "GET"),
-        ("statusCodes", "4xx"),
-        ("search", "a b"),
-    ]
-    assert logs.console_logs[0].log_level == "error"
-    assert logs.console_logs[0].timestamp == 1767000000000
-    assert logs.pages[0].url == "https://example.com"
-    assert network.network_calls[0].response_body_size == 12
 
 
 def test_export_destination(sdk):
@@ -441,33 +382,19 @@ def test_pydantic_requests(sdk):
     empty = {"events": [], "nextSeq": 0, "hasMore": False, "oldestSeq": None}
     outcomes += [
         httpx.Response(200, json={**empty, "bufferExpired": False}),
-        httpx.Response(200, json={"consoleLogs": [], "pages": []}),
-        httpx.Response(200, json={"networkCalls": [], "pages": []}),
         httpx.Response(200, json={"destination": DESTINATION}),
     ]
     sessions = client.sessions
     call(sessions.telemetry.list, "s-1", SessionTelemetryListParams(after_seq=3))
-    call(
-        sessions.console_logs.list,
-        "s-1",
-        SessionConsoleLogListParams(log_levels=["error"]),
-    )
-    call(
-        sessions.network_calls.list,
-        "s-1",
-        SessionNetworkCallListParams(status_codes=["4xx"]),
-    )
     call(
         client.telemetry.destination.set,
         SetOtlpDestinationParams(endpoint="https://otel.example.com", headers={}),
     )
     assert [query(c) for c in calls] == [
         [("afterSeq", "3")],
-        [("logLevels", "error")],
-        [("statusCodes", "4xx")],
         [],
     ]
-    assert json.loads(calls[3].content) == {
+    assert json.loads(calls[1].content) == {
         "endpoint": "https://otel.example.com",
         "headers": {},
     }

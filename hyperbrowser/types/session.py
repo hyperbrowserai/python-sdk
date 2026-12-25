@@ -167,7 +167,6 @@ class SessionTraceContext(TypedDict, total=False):
     """The W3C trace context a session's exported spans become children of."""
 
     traceparent: Required[str]
-    tracestate: Optional[str]
 
 
 class CreateSessionParams(TypedDict, total=False):

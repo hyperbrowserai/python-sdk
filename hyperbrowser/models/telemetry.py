@@ -1,4 +1,4 @@
-"""Session telemetry: live events, stored logs, and the export destination."""
+"""Session telemetry: live events and the export destination."""
 
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
@@ -6,9 +6,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..types.telemetry import (
-    HttpMethod,
     OtlpSignal,
-    SessionConsoleLogLevel,
     SessionTelemetryCategory,
     SessionTelemetryEventType,
     SortOrder,
@@ -33,44 +31,8 @@ class SessionTelemetryListParams(BaseModel):
     types: Optional[List[SessionTelemetryEventType]] = None
     categories: Optional[List[SessionTelemetryCategory]] = None
     after_seq: Optional[int] = Field(default=None, serialization_alias="afterSeq")
-    before_seq: Optional[int] = Field(default=None, serialization_alias="beforeSeq")
     limit: Optional[int] = None
     order: Optional[SortOrder] = None
-
-
-class SessionConsoleLogListParams(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
-
-    log_levels: Optional[List[SessionConsoleLogLevel]] = Field(
-        default=None, serialization_alias="logLevels"
-    )
-    search: Optional[str] = None
-    after_timestamp: Optional[int] = Field(
-        default=None, serialization_alias="afterTimestamp"
-    )
-    before_timestamp: Optional[int] = Field(
-        default=None, serialization_alias="beforeTimestamp"
-    )
-    order: Optional[SortOrder] = None
-    limit: Optional[int] = None
-
-
-class SessionNetworkCallListParams(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
-
-    methods: Optional[List[HttpMethod]] = None
-    status_codes: Optional[List[str]] = Field(
-        default=None, serialization_alias="statusCodes"
-    )
-    search: Optional[str] = None
-    after_timestamp: Optional[int] = Field(
-        default=None, serialization_alias="afterTimestamp"
-    )
-    before_timestamp: Optional[int] = Field(
-        default=None, serialization_alias="beforeTimestamp"
-    )
-    order: Optional[SortOrder] = None
-    limit: Optional[int] = None
 
 
 class SetOtlpDestinationParams(BaseModel):
@@ -100,7 +62,7 @@ class SessionTelemetryEvent(BaseModel):
     """Unix milliseconds."""
     session_id: str = Field(alias="sessionId")
     page_id: Optional[str] = Field(default=None, alias="pageId")
-    target_id: Optional[str] = Field(default=None, alias="targetId")
+    """The tab's CDP target ID, for events that happen in a tab."""
     truncated: bool = False
     data: Dict[str, Any] = Field(default_factory=dict)
 
@@ -117,79 +79,12 @@ class SessionTelemetryListResponse(BaseModel):
 
     events: List[SessionTelemetryEnvelope]
     next_seq: int = Field(alias="nextSeq")
-    """The next page's ``after_seq``, or its ``before_seq`` with
-    ``order="desc"``."""
+    """Pass it as ``after_seq`` to read what came after this page."""
     has_more: bool = Field(alias="hasMore")
     oldest_seq: Optional[int] = Field(default=None, alias="oldestSeq")
     """The oldest event still kept, if any."""
     buffer_expired: bool = Field(alias="bufferExpired")
     """The session had events, and they are no longer kept."""
-
-
-class SessionPageVisit(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    id: str
-    session_id: str = Field(alias="sessionId")
-    team_id: str = Field(alias="teamId")
-    url: str
-    timestamp: int
-    created_at: datetime = Field(alias="createdAt")
-    updated_at: datetime = Field(alias="updatedAt")
-
-
-class SessionConsoleLog(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    id: str
-    session_id: str = Field(alias="sessionId")
-    team_id: str = Field(alias="teamId")
-    page_id: Optional[str] = Field(default=None, alias="pageId")
-    log: str
-    log_level: str = Field(alias="logLevel")
-    timestamp: int
-    created_at: datetime = Field(alias="createdAt")
-    updated_at: datetime = Field(alias="updatedAt")
-
-
-class SessionConsoleLogListResponse(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    console_logs: List[SessionConsoleLog] = Field(alias="consoleLogs")
-    pages: List[SessionPageVisit]
-    """Every page the session visited; ``page_id`` refers to these."""
-
-
-class SessionNetworkCall(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    id: str
-    session_id: str = Field(alias="sessionId")
-    team_id: str = Field(alias="teamId")
-    page_id: Optional[str] = Field(default=None, alias="pageId")
-    url: str
-    method: str
-    status_code: int = Field(alias="statusCode")
-    timing: Any = None
-    timestamp: int
-    request_body_size: Optional[int] = Field(default=None, alias="requestBodySize")
-    response_body_size: Optional[int] = Field(default=None, alias="responseBodySize")
-    request_content_type: Optional[str] = Field(
-        default=None, alias="requestContentType"
-    )
-    response_content_type: Optional[str] = Field(
-        default=None, alias="responseContentType"
-    )
-    created_at: datetime = Field(alias="createdAt")
-    updated_at: datetime = Field(alias="updatedAt")
-
-
-class SessionNetworkCallListResponse(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    network_calls: List[SessionNetworkCall] = Field(alias="networkCalls")
-    pages: List[SessionPageVisit]
-    """Every page the session visited; ``page_id`` refers to these."""
 
 
 class OtlpDestination(BaseModel):

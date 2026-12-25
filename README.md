@@ -82,8 +82,9 @@ for item in client.sessions.telemetry.stream(
     print(item.seq, item.event.type, item.event.data)
 ```
 
-The loop ends when the session does. A dropped connection is resumed without
-missing events. Without `replay` or `last_event_id`, one that drops before the API
+The loop ends when the session does. A dropped connection is resumed after
+the last event received; a gap in `seq` means that events in between are no longer
+kept. Without `replay` or `last_event_id`, one that drops before the API
 has sent a position to resume from raises an error instead. To resume in another
 process, pass the last `seq` as `last_event_id`. `sessions.telemetry.list` reads the most recent events instead.
 With `AsyncHyperbrowser`, use `async for`. Console text and URLs are written by
@@ -91,7 +92,8 @@ the pages the browser visits: treat them as untrusted input.
 
 ## OpenTelemetry export
 
-Send every session's logs and traces to your own OTLP/HTTP receiver:
+Send every session's logs and traces to your own OTLP/HTTP receiver. Network
+requests are sent as spans, or as logs to a receiver that takes no traces:
 
 ```python
 client.telemetry.destination.set({

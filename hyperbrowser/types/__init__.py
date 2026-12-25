@@ -6,8 +6,6 @@ as JSON Schema objects, untouched.
 """
 
 from .telemetry import (
-    SessionConsoleLogListParams,
-    SessionNetworkCallListParams,
     SessionTelemetryListParams,
     SessionTelemetryStreamParams,
     SetOtlpDestinationParams,
@@ -388,8 +386,6 @@ __all__ = [
     "WebBotAuthParams",
     "SessionOtlpExportParams",
     "SessionTraceContext",
-    "SessionConsoleLogListParams",
-    "SessionNetworkCallListParams",
     "SessionTelemetryListParams",
     "SessionTelemetryStreamParams",
     "SetOtlpDestinationParams",

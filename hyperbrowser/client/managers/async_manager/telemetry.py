@@ -7,10 +7,6 @@ from hyperbrowser.models.telemetry import (
     OtlpDestinationDeleteResult,
     OtlpDestinationResponse,
     OtlpDestinationTestResult,
-    SessionConsoleLogListParams,
-    SessionConsoleLogListResponse,
-    SessionNetworkCallListParams,
-    SessionNetworkCallListResponse,
     SessionTelemetryEnvelope,
     SessionTelemetryListParams,
     SessionTelemetryListResponse,
@@ -25,8 +21,6 @@ from hyperbrowser.telemetry_common import (
     is_refusal,
 )
 from hyperbrowser.types.telemetry import (
-    SessionConsoleLogListParams as SessionConsoleLogListParamsDict,
-    SessionNetworkCallListParams as SessionNetworkCallListParamsDict,
     SessionTelemetryListParams as SessionTelemetryListParamsDict,
     SessionTelemetryStreamParams as SessionTelemetryStreamParamsDict,
     SetOtlpDestinationParams as SetOtlpDestinationParamsDict,
@@ -55,7 +49,8 @@ class SessionTelemetryManager:
 
         Starts at new events; a session that has already closed is replayed
         from its oldest event still kept. A dropped connection is resumed
-        without missing events, up to 10 failed attempts in a row.
+        after the last event received, up to 10 failed attempts in a row; a gap
+        in ``seq`` means that events in between are no longer kept.
         Without ``replay`` or ``last_event_id``, one that drops before the API
         has sent a position to resume from raises an error instead.
         """
@@ -116,50 +111,6 @@ class SessionTelemetryManager:
             ),
         )
         return SessionTelemetryListResponse(**response.data)
-
-
-class SessionConsoleLogsManager:
-    """Console output of sessions created with ``enable_log_capture``."""
-
-    def __init__(self, client):
-        self._client = client
-
-    async def list(
-        self,
-        session_id: str,
-        params: Optional[
-            Union[SessionConsoleLogListParamsDict, SessionConsoleLogListParams]
-        ] = None,
-    ) -> SessionConsoleLogListResponse:
-        response = await self._client.transport.get(
-            self._client._build_url(f"/session/{quote(session_id, safe='')}/console"),
-            params=dump_request(
-                params if params is not None else {}, SessionConsoleLogListParams
-            ),
-        )
-        return SessionConsoleLogListResponse(**response.data)
-
-
-class SessionNetworkCallsManager:
-    """Network calls of sessions created with ``enable_log_capture``."""
-
-    def __init__(self, client):
-        self._client = client
-
-    async def list(
-        self,
-        session_id: str,
-        params: Optional[
-            Union[SessionNetworkCallListParamsDict, SessionNetworkCallListParams]
-        ] = None,
-    ) -> SessionNetworkCallListResponse:
-        response = await self._client.transport.get(
-            self._client._build_url(f"/session/{quote(session_id, safe='')}/network"),
-            params=dump_request(
-                params if params is not None else {}, SessionNetworkCallListParams
-            ),
-        )
-        return SessionNetworkCallListResponse(**response.data)
 
 
 class TelemetryDestinationManager:

@@ -1115,8 +1115,6 @@ def valid_telemetry_requests(client: Hyperbrowser) -> None:
         "session", SessionTelemetryStreamParams(last_event_id=4)
     )
     client.sessions.telemetry.list("session", {"after_seq": 4, "order": "asc"})
-    client.sessions.console_logs.list("session", {"log_levels": ["error"]})
-    client.sessions.network_calls.list("session", {"status_codes": ["5xx"]})
     client.telemetry.destination.set({"endpoint": "https://otel.example.com"})
     client.telemetry.destination.test().results
 
@@ -1127,6 +1125,4 @@ async def valid_async_telemetry_requests(client: AsyncHyperbrowser) -> None:
     ):
         print(item.event.type)
     await client.sessions.telemetry.list("session")
-    await client.sessions.console_logs.list("session")
-    await client.sessions.network_calls.list("session", {"methods": ["GET"]})
     await client.telemetry.destination.get()
