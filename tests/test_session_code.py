@@ -240,6 +240,9 @@ def test_tool(sdk):
     respond(outcomes, {**EXECUTED, "result": None})
     assert run({"code": "1", "target_id": "t"})["result"] is None
     assert json.loads(calls[-1].content)["targetId"] == "t"
+    respond(outcomes, EXECUTED)
+    run({"code": "1", "targetId": "t"})
+    assert json.loads(calls[-1].content)["targetId"] == "t"
     outcomes.append(httpx.Response(200))
     assert run({"code": "1"})["error"]["code"] == "outcome_unknown"
     sent = len(calls)
