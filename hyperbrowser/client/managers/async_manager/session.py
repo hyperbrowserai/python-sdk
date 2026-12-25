@@ -3,7 +3,7 @@ import warnings
 from .session_credentials import SessionCredentialsManager
 from .webmcp import WebMCPManager
 from collections.abc import Mapping
-from typing import IO, List, Optional, Union, overload
+from typing import IO, Dict, List, Optional, Union, overload
 
 from hyperbrowser.client._request import coerce_request, dump_request
 from hyperbrowser.exceptions import HyperbrowserError
@@ -29,6 +29,7 @@ from ....models.session import (
     GetSessionDownloadsUrlResponse,
     GetSessionRecordingUrlResponse,
     GetSessionVideoRecordingUrlResponse,
+    Session,
     SessionDetail,
     SessionListParams,
     SessionListResponse,
@@ -68,6 +69,10 @@ class SessionEventLogsManager:
 
 
 class SessionManager:
+    """Manages browser sessions. Methods that take a session ID also accept the
+    name the session was created with. A name means the active session that has it,
+    or else the latest one."""
+
     _has_warned_update_profile_params_boolean_deprecated: bool = False
 
     def __init__(self, client):
@@ -140,6 +145,15 @@ class SessionManager:
             params=dump_request(params, SessionListParams),
         )
         return SessionListResponse(**response.data)
+
+    async def update_tags(self, id: str, tags: Dict[str, str]) -> Session:
+        """Replace all tags of a session, given its ID or name. Pass {} to remove
+        them all. The session may have stopped already."""
+        response = await self._client.transport.put(
+            self._client._build_url(f"/session/{id}/tags"),
+            data={"tags": tags},
+        )
+        return Session(**response.data)
 
     async def get_active_sessions_count(self) -> GetActiveSessionsCountResponse:
         response = await self._client.transport.get(

@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
 from typing import Optional, TypeVar, Generic, Type, Union
 
+import httpx
+
 from hyperbrowser.exceptions import HyperbrowserError
 
 T = TypeVar("T")
@@ -50,7 +52,7 @@ class TransportStrategy(ABC):
         url: str,
         data: Optional[dict] = None,
         files: Optional[dict] = None,
-        timeout: Optional[float] = None,
+        timeout: Optional[Union[float, httpx.Timeout]] = None,
     ) -> APIResponse:
         pass
 

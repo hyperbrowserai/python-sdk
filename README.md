@@ -68,6 +68,37 @@ Pydantic request/response models in `hyperbrowser.models`.
 See the [WebMCP guide](https://hyperbrowser.ai/docs/sessions/webmcp) for complete
 examples, cancellation behavior, human submission, and limits.
 
+## Session names, tags and start URL
+
+```python
+session = client.sessions.create({
+    "name": "checkout-bot",
+    "tags": {"env": "prod", "customer": "acme"},
+    "start_url": "https://example.com",
+})
+
+client.sessions.get("checkout-bot")  # methods take the name or the ID
+client.sessions.update_tags("checkout-bot", {"env": "staging"})  # replaces all tags
+client.sessions.list({"status": "active", "tag": ["env:staging"]})
+```
+
+A name must be unique among your team's active sessions. Creating a second one
+fails with status 409 and the code `SESSION_NAME_IN_USE`. Don't put secrets or
+personal data in tags. These options only apply to `client.sessions.create`.
+
+## Human-like input
+
+Mouse and typing actions accept options that move the pointer along a curved path
+and type with uneven pauses. They are off by default.
+
+```python
+client.computer_action.move_mouse(session, 640, 360, smooth=True)
+client.computer_action.type_text(session, "hello", smooth=True, typo_chance=0.02)
+```
+
+Slow input keeps the request open until it is done. The client extends its timeout
+for it, and an action estimated to take over 15 minutes is refused.
+
 ## Web Bot Auth
 
 A session can sign its requests with Web Bot Auth so websites can verify that they
