@@ -1,7 +1,6 @@
 """What the sync and async telemetry streams share: parsing and reconnecting."""
 
 import json
-import time
 from typing import Any, Dict, Iterator, Optional, Tuple
 
 import httpx
@@ -63,13 +62,9 @@ class TelemetryStreamState:
         self._reconnect = request.reconnect
         self._connected = False
         self._failures = 0
-        self._opened_at: Optional[float] = None
-        self._progressed = False
 
     def query(self) -> Dict[str, Any]:
         """The parameters of the next connection."""
-        self._opened_at = None
-        self._progressed = False
         return self._query
 
     def timeout(self, connect_timeout: float) -> httpx.Timeout:
@@ -77,15 +72,13 @@ class TelemetryStreamState:
 
     def opened(self) -> None:
         """The API accepted the connection."""
-        self._opened_at = time.monotonic()
+        self._failures = 0
         # Without a position to resume from, reconnecting would skip what
         # happened in between.
         if "lastEventId" in self._query or "replay" in self._query:
             self._connected = True
 
     def received(self, seq: int) -> None:
-        # The API repeats the position when it accepts a connection.
-        self._progressed |= self._query.get("lastEventId") != seq
         self._query = {k: v for k, v in self._query.items() if k != "replay"}
         self._query["lastEventId"] = seq
         self._connected = True
@@ -107,25 +100,9 @@ class TelemetryStreamState:
                 retryable=True,
                 service="control",
             )
-        # A connection that brought nothing new and was dropped at once is a
-        # failure too. One that outlasted the idle timeout was kept alive by
-        # the API, unless it then went silent.
-        silent = error is not None and isinstance(
-            error.original_error, httpx.TimeoutException
-        )
-        lasted = (
-            self._opened_at is not None
-            and time.monotonic() - self._opened_at >= IDLE_TIMEOUT_SECONDS
-        )
-        if self._progressed or (lasted and not silent):
-            self._failures = 0
         self._failures += 1
-        if self._failures > MAX_FAILURES_IN_A_ROW:
-            raise error or HyperbrowserError(
-                "The API keeps closing the telemetry stream",
-                retryable=True,
-                service="control",
-            )
+        if error is not None and self._failures > MAX_FAILURES_IN_A_ROW:
+            raise error
         return min(RETRY_MIN_SECONDS * 2 ** (self._failures - 1), RETRY_MAX_SECONDS)
 
 

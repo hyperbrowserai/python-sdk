@@ -231,7 +231,7 @@ def test_stream_gives_up_after_ten_failures_in_a_row(sdk):
     assert len(calls) == 11
 
 
-def test_a_connection_dropped_at_once_is_resumed_but_not_forever(sdk):
+def test_a_connection_dropped_at_once_is_resumed_and_starts_the_count_over(sdk):
     _, _, follow, calls, outcomes = sdk
     dropped = httpx.ReadError("dropped")
     outcomes += [streamed(": ping\n\n", error=dropped), streamed(frame(6)), over()]
@@ -247,12 +247,13 @@ def test_a_connection_dropped_at_once_is_resumed_but_not_forever(sdk):
         follow()
     assert len(calls) == 1
 
-    # OPENING repeats the position.
     calls.clear()
-    outcomes += [streamed(OPENING, error=dropped) for _ in range(12)]
-    with pytest.raises(HyperbrowserError):
-        follow({"last_event_id": 5})
-    assert len(calls) == 11
+    for _ in range(2):
+        outcomes.append(streamed(OPENING, error=dropped))
+        outcomes += [httpx.Response(503, json={"message": "busy"}) for _ in range(9)]
+    outcomes.append(over())
+    assert follow({"last_event_id": 5}) == []
+    assert len(calls) == 21
 
 
 def test_stream_without_reconnecting(sdk):
