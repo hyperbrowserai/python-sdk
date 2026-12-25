@@ -123,13 +123,53 @@ def test_code_is_never_sent_twice(sdk):
     with pytest.raises(HyperbrowserError) as failure:
         call(client.sessions.playwright.execute, "s", {"code": "1"})
     assert (failure.value.code, failure.value.retryable) == ("outcome_unknown", False)
-    respond(outcomes, {"message": "busy"}, 503)
-    with pytest.raises(HyperbrowserError):
-        call(client.sessions.repl.execute, "s", {"code": "1"})
-    outcomes.append(httpx.ReadError("reset"))
-    with pytest.raises(HyperbrowserError):
-        call(client.sessions.repl.reset, "s")
-    assert len(calls) == 3
+    assert len(calls) == 1
+
+
+def test_an_outcome_that_was_lost_is_unknown(sdk):
+    client, call, calls, outcomes = sdk
+    sessions = client.sessions
+    for outcome in [
+        httpx.Response(503, json={"message": "busy"}),
+        httpx.Response(504, text="<html>"),
+        httpx.ReadError("reset"),
+        httpx.ReadTimeout("slow"),
+        # The code ran, but the answer cannot be read.
+        httpx.Response(200),
+        httpx.Response(200, text="<html>"),
+        httpx.Response(200, json={"status": "ok"}),
+    ]:
+        for method, args in [
+            (sessions.playwright.execute, ("s", {"code": "1"})),
+            (sessions.repl.execute, ("s", {"code": "1"})),
+            (sessions.repl.reset, ("s",)),
+        ]:
+            outcomes.append(outcome)
+            with pytest.raises(HyperbrowserError) as failure:
+                call(method, *args)
+            assert failure.value.code == "outcome_unknown"
+            assert failure.value.retryable is False
+    assert len(calls) == 21
+
+
+def test_a_request_that_did_not_run_keeps_its_error(sdk):
+    client, call, calls, outcomes = sdk
+    for outcome, code in [
+        (httpx.ConnectError("refused"), None),
+        (httpx.Response(404, json={"message": "Session not found"}), None),
+        (
+            httpx.Response(429, json={"message": "Busy", "code": "too_many_calls"}),
+            "too_many_calls",
+        ),
+        (
+            httpx.Response(503, json={"message": "x", "code": "code_runtime_failed"}),
+            "code_runtime_failed",
+        ),
+    ]:
+        outcomes.append(outcome)
+        with pytest.raises(HyperbrowserError) as failure:
+            call(client.sessions.playwright.execute, "s", {"code": "1"})
+        assert failure.value.code == code
 
 
 def test_executors(sdk):
@@ -189,11 +229,10 @@ def test_tool(sdk):
     # The value the code returned reaches the model as it was.
     assert result["result"] == {"snake_key": 1, "camelKey": None}
     assert json.loads(calls[-1].content) == {"code": "1", "timeoutSeconds": 60}
-    respond(
-        outcomes,
-        {"message": "lost", "code": "outcome_unknown", "retryable": False},
-        502,
-    )
+    respond(outcomes, {**EXECUTED, "result": None})
+    assert run({"code": "1", "executor": "other"})["result"] is None
+    assert "executor" not in json.loads(calls[-1].content)
+    outcomes.append(httpx.Response(200))
     assert run({"code": "1"})["error"]["code"] == "outcome_unknown"
     sent = len(calls)
     for params in [{}, {"code": 1}, {"code": "1", "timeout_seconds": 500}, "1"]:

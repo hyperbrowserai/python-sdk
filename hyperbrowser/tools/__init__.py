@@ -10,7 +10,10 @@ from hyperbrowser.models import (
     StartCuaTaskParams as LegacyStartCuaTaskParams,
 )
 from hyperbrowser.models.credential import CredentialFillResult
-from hyperbrowser.models.session_code import PlaywrightExecuteParams
+from hyperbrowser.models.session_code import (
+    PlaywrightExecuteParams,
+    PlaywrightExecuteResponse,
+)
 from hyperbrowser.types import (
     StartBrowserUseTaskParams,
     StartClaudeComputerUseTaskParams,
@@ -44,7 +47,11 @@ from .anthropic import (
     CRAWL_TOOL_ANTHROPIC,
 )
 from .gemini import FILL_CREDENTIAL_TOOL_GEMINI
-from .schema import FILL_CREDENTIAL_DESCRIPTION, FILL_CREDENTIAL_SCHEMA
+from .schema import (
+    FILL_CREDENTIAL_DESCRIPTION,
+    FILL_CREDENTIAL_SCHEMA,
+    PLAYWRIGHT_EXECUTE_SCHEMA,
+)
 
 
 class WebsiteScrapeTool:
@@ -171,7 +178,9 @@ class ClaudeComputerUseTool:
     @staticmethod
     def runnable(
         hb: Hyperbrowser,
-        params: Union[StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams],
+        params: Union[
+            StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams
+        ],
     ) -> str:
         resp = hb.agents.claude_computer_use.start_and_wait(params=params)
         return (resp.data.final_result if resp.data else None) or resp.error or ""
@@ -179,7 +188,9 @@ class ClaudeComputerUseTool:
     @staticmethod
     async def async_runnable(
         hb: AsyncHyperbrowser,
-        params: Union[StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams],
+        params: Union[
+            StartClaudeComputerUseTaskParams, LegacyStartClaudeComputerUseTaskParams
+        ],
     ) -> str:
         resp = await hb.agents.claude_computer_use.start_and_wait(params=params)
         return (resp.data.final_result if resp.data else None) or resp.error or ""
@@ -317,9 +328,19 @@ class CredentialFillTool:
 def _playwright_request(params: Any) -> PlaywrightExecuteParams:
     """The model's arguments. Raises ValidationError when they are wrong."""
     if isinstance(params, Mapping):
-        # Null is how strict mode says "not given".
-        params = {key: value for key, value in params.items() if value is not None}
+        # Only what the schema offers: the application, not the model, picks an
+        # executor. Null is how strict mode says "not given".
+        params = {
+            key: params[key]
+            for key in PLAYWRIGHT_EXECUTE_SCHEMA["properties"]
+            if params.get(key) is not None
+        }
     return PlaywrightExecuteParams.model_validate(params)
+
+
+def _playwright_result_text(result: PlaywrightExecuteResponse) -> str:
+    # What the API sent, so code that returned null still shows a null result.
+    return result.model_dump_json(by_alias=True, exclude_unset=True)
 
 
 def _invalid_playwright_request_text(error: ValidationError) -> str:
@@ -358,7 +379,7 @@ class PlaywrightExecuteTool:
             result = hb.sessions.playwright.execute(session_id, request)
         except HyperbrowserError as error:
             return _error_text(error)
-        return result.model_dump_json(by_alias=True, exclude_none=True)
+        return _playwright_result_text(result)
 
     @staticmethod
     async def async_runnable(
@@ -372,7 +393,7 @@ class PlaywrightExecuteTool:
             result = await hb.sessions.playwright.execute(session_id, request)
         except HyperbrowserError as error:
             return _error_text(error)
-        return result.model_dump_json(by_alias=True, exclude_none=True)
+        return _playwright_result_text(result)
 
 
 __all__ = [

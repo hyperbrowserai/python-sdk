@@ -2,6 +2,8 @@ from typing import Union
 from urllib.parse import quote
 
 from hyperbrowser.client._request import coerce_request, dump_request
+from hyperbrowser.client._session_code import parse_code_response, raise_code_error
+from hyperbrowser.exceptions import HyperbrowserError
 from hyperbrowser.models.session_code import (
     PlaywrightExecuteParams,
     PlaywrightExecuteResponse,
@@ -43,14 +45,18 @@ class SessionPlaywrightManager:
         have run, so check the page before running it again.
         """
         request = coerce_request(params, PlaywrightExecuteParams)
-        response = await self._client.transport.post(
-            self._url(session_id, "/execute"),
-            data=dump_request(request, PlaywrightExecuteParams),
-            timeout=max(
-                self._client.timeout, request.timeout_seconds + TIMEOUT_OVERHEAD_SECONDS
-            ),
-        )
-        return PlaywrightExecuteResponse(**response.data)
+        try:
+            response = await self._client.transport.post(
+                self._url(session_id, "/execute"),
+                data=dump_request(request, PlaywrightExecuteParams),
+                timeout=max(
+                    self._client.timeout,
+                    request.timeout_seconds + TIMEOUT_OVERHEAD_SECONDS,
+                ),
+            )
+        except HyperbrowserError as error:
+            raise_code_error(error)
+        return parse_code_response(PlaywrightExecuteResponse, response.data)
 
     async def list_executors(self, session_id: str) -> PlaywrightExecutorsResponse:
         """List the session's executors."""
@@ -75,14 +81,17 @@ class SessionReplManager:
         self._client = client
 
     async def _post(self, session_id: str, body: dict, timeout_seconds: int):
-        response = await self._client.transport.post(
-            self._client._build_url(f"/session/{quote(session_id, safe='')}/repl"),
-            data=body,
-            timeout=max(
-                self._client.timeout, timeout_seconds + TIMEOUT_OVERHEAD_SECONDS
-            ),
-        )
-        return ReplExecuteResponse(**response.data)
+        try:
+            response = await self._client.transport.post(
+                self._client._build_url(f"/session/{quote(session_id, safe='')}/repl"),
+                data=body,
+                timeout=max(
+                    self._client.timeout, timeout_seconds + TIMEOUT_OVERHEAD_SECONDS
+                ),
+            )
+        except HyperbrowserError as error:
+            raise_code_error(error)
+        return parse_code_response(ReplExecuteResponse, response.data)
 
     async def execute(
         self,
