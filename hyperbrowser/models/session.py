@@ -149,6 +149,14 @@ class SessionLaunchState(BaseModel):
     """Present only for a session that signs its requests with Web Bot Auth."""
     start_url: Optional[str] = Field(default=None, alias="startUrl")
     """The page the browser was asked to open when it started."""
+    chrome_policy: Optional[Dict[str, Any]] = Field(default=None, alias="chromePolicy")
+    """The Chrome policies the browser started with."""
+    timezone: Optional[str] = None
+    """The browser's time zone. Older names can appear, such as Asia/Calcutta."""
+    timezone_source: Optional[str] = Field(default=None, alias="timezoneSource")
+    """What decided the time zone: "request", "proxy" or "region"."""
+    locale: Optional[str] = None
+    """The browser's language. Not present for Ultra Stealth sessions."""
 
     use_ultra_stealth: Optional[bool] = Field(default=None, alias="useUltraStealth")
     use_stealth: Optional[bool] = Field(default=None, alias="useStealth")
@@ -561,6 +569,26 @@ class CreateSessionParams(BaseModel):
     is returned without waiting for the page to load, and is created even if the
     page fails: see the start_url_failed event log.
     """
+    chrome_policy: Optional[Dict[str, Any]] = Field(
+        default=None, serialization_alias="chromePolicy"
+    )
+    """Chrome enterprise policies for the session, by their Chrome names, such as
+    {"DefaultPopupsSetting": 1}. Policies that are not accepted fail with status
+    400 and the code CHROME_POLICY_NOT_ALLOWED. Must be enabled for your team;
+    only applies when creating a session, and cannot be combined with
+    start_from_snapshot.
+    """
+    timezone: Optional[str] = None
+    """The time zone pages see, as an IANA name such as Europe/Berlin. Defaults to
+    the proxy's location, else the session's region. Must be enabled for your
+    team; only applies when creating a session.
+    """
+    locale: Optional[str] = None
+    """The browser's language, such as de or de-DE: sets navigator.languages and
+    the Accept-Language header. Defaults to English. Must be enabled for your
+    team; only applies when creating a session, and cannot be combined with
+    use_ultra_stealth.
+    """
     enable_web_mcp: Optional[bool] = Field(
         default=None, serialization_alias="enableWebMcp"
     )
@@ -606,6 +634,9 @@ class CreateSessionParams(BaseModel):
     device: Optional[List[Literal["desktop", "mobile"]]] = Field(default=None)
     platform: Optional[List[Platform]] = Field(default=None)
     locales: List[ISO639_1] = Field(default=["en"])
+    """Deprecated: the server ignores this option. Use locale to set the
+    browser's language.
+    """
     screen: Optional[ScreenConfig] = Field(default=None)
     solve_captchas: bool = Field(default=False, serialization_alias="solveCaptchas")
     solver_type: Optional[CaptchaSolverType] = Field(

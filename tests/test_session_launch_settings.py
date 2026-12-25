@@ -1,0 +1,103 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from hyperbrowser import AsyncHyperbrowser, Hyperbrowser
+from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.models import CreateSessionParams
+
+SESSION = {
+    "id": "session",
+    "teamId": "team",
+    "status": "active",
+    "createdAt": "2026-01-01T00:00:00Z",
+    "updatedAt": "2026-01-01T00:00:00Z",
+    "sessionUrl": "https://example.com",
+    "proxyDataConsumed": "0",
+    "liveUrl": "https://example.com/live",
+    "token": "token",
+    "launchState": {
+        "chromePolicy": {"DefaultPopupsSetting": 1},
+        "timezone": "Europe/Berlin",
+        "timezoneSource": "request",
+        "locale": "de-DE",
+    },
+}
+
+
+@pytest.fixture(params=[False, True], ids=["sync", "async"])
+def sdk(request):
+    """Exercise the same wire contract through both public clients and transports."""
+    is_async = request.param
+    loop = asyncio.new_event_loop()
+    client = (AsyncHyperbrowser if is_async else Hyperbrowser)(api_key="test-key")
+    replies = []
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        return replies.pop(0)
+
+    def call(method, *args, **kwargs):
+        result = method(*args, **kwargs)
+        return loop.run_until_complete(result) if is_async else result
+
+    call(client.transport.close)
+    client.transport.client = (httpx.AsyncClient if is_async else httpx.Client)(
+        transport=httpx.MockTransport(handler)
+    )
+    if is_async:
+        client.transport._closed = False
+    yield client, call, replies, calls
+    call(client.close)
+    loop.close()
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_create_sends_launch_settings(sdk, legacy):
+    client, call, replies, calls = sdk
+    policy = {
+        "DefaultPopupsSetting": 1,
+        "URLAllowlist": ["example.com"],
+        "ManagedBookmarks": [{"toplevel_name": "Work"}],
+    }
+    params = {"chrome_policy": policy, "timezone": "Europe/Berlin", "locale": "de-DE"}
+    replies.append(httpx.Response(200, json=SESSION))
+    session = call(
+        client.sessions.create, CreateSessionParams(**params) if legacy else params
+    )
+
+    body = json.loads(calls[0].content)
+    # Policy names and nested keys belong to Chrome and are never renamed.
+    assert body["chromePolicy"] == policy
+    assert body["timezone"] == "Europe/Berlin"
+    assert body["locale"] == "de-DE"
+    assert body["locales"] == ["en"]
+    assert session.launch_state.chrome_policy == {"DefaultPopupsSetting": 1}
+    assert session.launch_state.timezone == "Europe/Berlin"
+    assert session.launch_state.timezone_source == "request"
+    assert session.launch_state.locale == "de-DE"
+
+
+def test_create_without_launch_settings_does_not_send_them(sdk):
+    client, call, replies, calls = sdk
+    replies.append(httpx.Response(200, json=SESSION))
+    call(client.sessions.create, {})
+    sent = json.loads(calls[0].content).keys()
+    assert not {"chromePolicy", "timezone", "locale"} & sent
+
+
+def test_policy_not_allowed_reports_its_code(sdk):
+    client, call, replies, _ = sdk
+    error = {
+        "message": "not allowed",
+        "code": "CHROME_POLICY_NOT_ALLOWED",
+        "policies": ["ProxyMode"],
+    }
+    replies.append(httpx.Response(400, json=error))
+    with pytest.raises(HyperbrowserError) as raised:
+        call(client.sessions.create, {"chrome_policy": {"ProxyMode": "direct"}})
+    assert raised.value.status_code == 400
+    assert raised.value.code == "CHROME_POLICY_NOT_ALLOWED"
