@@ -144,12 +144,17 @@ EXTRACT_SCHEMA = {
 BROWSER_USE_LLM_SCHEMA = {
     "type": "string",
     "enum": [
+        "gpt-6.2-sol",
+        "gpt-6.1-terra",
+        "gpt-6-luna",
         "gpt-4o",
         "gpt-4o-mini",
         "claude-sonnet-5",
         "claude-sonnet-4-6",
         "claude-haiku-5-5",
         "gemini-2.0-flash",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
     ],
     "default": "gemini-2.0-flash",
 }
