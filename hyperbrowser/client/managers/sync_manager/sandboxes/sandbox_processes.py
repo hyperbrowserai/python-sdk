@@ -294,6 +294,7 @@ class SandboxProcessHandle:
                     self._output.consume(event)
                     self._changed.notify_all()
                 if self._output.result is not None:
+                    self._finish_stream()
                     return
             self._output.error = self._output.failure(
                 "Command stream ended before its completion event"
@@ -316,6 +317,14 @@ class SandboxProcessHandle:
             finally:
                 with self._changed:
                     self._changed.notify_all()
+
+    def _finish_stream(self) -> None:
+        """Read to the end of the stream, so that its connection can be reused."""
+        try:
+            for _ in self._events:
+                pass
+        except Exception:
+            pass  # The result is already here.
 
     def disconnect(self) -> None:
         """Stop collecting output; the detached command continues running."""

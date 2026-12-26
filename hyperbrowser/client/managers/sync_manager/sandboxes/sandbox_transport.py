@@ -1,5 +1,6 @@
 import json
 import socket
+import threading
 from typing import Any, Callable, Dict, Iterator, Optional
 
 import httpx
@@ -14,11 +15,38 @@ from .....sandbox_common import (
     request_context,
     resolve_runtime_transport_target,
 )
+from .....transport.runtime_http import RuntimeHTTP
 from ...sandboxes.shared import (
     PROCESS_STREAM_IDLE_TIMEOUT_SECONDS,
     _build_query_path,
     _is_replayable_http_content,
 )
+
+
+class _OwnedStream(httpx.SyncByteStream):
+    """Knows whether a response body still owns its connection. Closing the body
+    returns the connection to the pool, where another request may take it."""
+
+    def __init__(self, stream):
+        self._stream = stream
+        self._lock = threading.Lock()
+        self._released = False
+
+    def __iter__(self):
+        yield from self._stream
+
+    def close(self) -> None:
+        with self._lock:
+            self._released = True
+        self._stream.close()
+
+    def shutdown(self, sock: Optional[socket.socket]) -> None:
+        with self._lock:
+            if sock is not None and not self._released:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
 
 
 class RuntimeTransport:
@@ -27,10 +55,12 @@ class RuntimeTransport:
         resolve_connection,
         timeout: float = 30.0,
         runtime_proxy_override: Optional[str] = None,
+        http: Optional[RuntimeHTTP] = None,
     ):
         self._resolve_connection = resolve_connection
         self._timeout = timeout
         self._runtime_proxy_override = runtime_proxy_override
+        self._http = http or RuntimeHTTP()
 
     def request_json(
         self,
@@ -74,7 +104,7 @@ class RuntimeTransport:
         headers: Optional[Dict[str, str]] = None,
         chunk_size: int = 65536,
     ) -> Iterator[bytes]:
-        client, response = self._open_binary_stream(
+        response = self._open_binary_stream(
             path,
             method=method,
             params=params,
@@ -86,7 +116,6 @@ class RuntimeTransport:
                     yield chunk
         finally:
             response.close()
-            client.close()
 
     def stream_sse(
         self,
@@ -97,22 +126,18 @@ class RuntimeTransport:
         json_body: Optional[Dict[str, object]] = None,
         on_open: Optional[Callable] = None,
     ) -> Iterator[Dict[str, object]]:
-        client, response = self._open_stream(
+        response = self._open_stream(
             path, params=params, method=method, json_body=json_body
         )
         if on_open is not None:
+            network = response.extensions.get("network_stream")
+            stream = _OwnedStream(response.stream)
+            response.stream = stream
 
             def disconnect():
                 # close() alone need not interrupt a recv() on another thread.
-                # Each stream owns its HTTP client/connection, so shutdown is safe.
-                network = response.extensions.get("network_stream")
                 if network is not None:
-                    sock = network.get_extra_info("socket")
-                    if sock is not None:
-                        try:
-                            sock.shutdown(socket.SHUT_RDWR)
-                        except OSError:
-                            pass
+                    stream.shutdown(network.get_extra_info("socket"))
                 response.close()
 
             on_open(disconnect)
@@ -174,7 +199,6 @@ class RuntimeTransport:
                 yield trailing
         finally:
             response.close()
-            client.close()
 
     def _request(
         self,
@@ -233,14 +257,13 @@ class RuntimeTransport:
         json_body: Optional[Dict[str, object]] = None,
     ):
         connection = self._resolve_connection(False)
-        client, response = self._send_stream(
+        response = self._send_stream(
             connection, path, params=params, method=method, json_body=json_body
         )
         if response.status_code == 401 and allow_refresh:
             response.close()
-            client.close()
             refreshed = self._resolve_connection(True)
-            client, response = self._send_stream(
+            response = self._send_stream(
                 refreshed, path, params=params, method=method, json_body=json_body
             )
 
@@ -266,9 +289,8 @@ class RuntimeTransport:
                 )
         except BaseException:
             response.close()
-            client.close()
             raise
-        return client, response
+        return response
 
     def _open_binary_stream(
         self,
@@ -280,7 +302,7 @@ class RuntimeTransport:
         allow_refresh: bool = True,
     ):
         connection = self._resolve_connection(False)
-        client, response = self._send_binary_stream(
+        response = self._send_binary_stream(
             connection,
             path,
             method=method,
@@ -289,9 +311,8 @@ class RuntimeTransport:
         )
         if response.status_code == 401 and allow_refresh:
             response.close()
-            client.close()
             refreshed = self._resolve_connection(True)
-            client, response = self._send_binary_stream(
+            response = self._send_binary_stream(
                 refreshed,
                 path,
                 method=method,
@@ -302,7 +323,7 @@ class RuntimeTransport:
         if not response.is_success:
             response.read()
         ensure_response_ok(response, "runtime")
-        return client, response
+        return response
 
     def _send(
         self,
@@ -323,20 +344,17 @@ class RuntimeTransport:
             self._runtime_proxy_override,
         )
         merged_headers = build_headers(connection.token, headers, target.host_header)
-        client = httpx.Client(
-            timeout=self._timeout if request_timeout is None else request_timeout
-        )
 
         try:
-            response = client.request(
+            response = self._http.client.request(
                 method,
                 target.url,
                 headers=merged_headers,
                 json=json_body,
                 content=content,
+                timeout=self._timeout if request_timeout is None else request_timeout,
             )
         except BaseException as error:
-            client.close()
             raise normalize_network_error(
                 error,
                 "runtime",
@@ -344,8 +362,6 @@ class RuntimeTransport:
                 request_context(method, path),
             )
 
-        response.read()
-        client.close()
         return response
 
     def _send_binary_stream(
@@ -364,14 +380,15 @@ class RuntimeTransport:
             self._runtime_proxy_override,
         )
         merged_headers = build_headers(connection.token, headers, target.host_header)
-        client = httpx.Client(timeout=self._timeout)
+        client = self._http.client
 
         try:
-            request = client.build_request(method, target.url, headers=merged_headers)
+            request = client.build_request(
+                method, target.url, headers=merged_headers, timeout=self._timeout
+            )
             response = client.send(request, stream=True)
-            return client, response
+            return response
         except BaseException as error:
-            client.close()
             raise normalize_network_error(
                 error,
                 "runtime",
@@ -399,16 +416,19 @@ class RuntimeTransport:
             {"Accept": "text/event-stream"},
             target.host_header,
         )
-        client = httpx.Client(timeout=self._timeout)
+        client = self._http.client
 
         try:
             request = client.build_request(
-                method, target.url, headers=headers, json=json_body
+                method,
+                target.url,
+                headers=headers,
+                json=json_body,
+                timeout=self._timeout,
             )
             response = client.send(request, stream=True)
-            return client, response
+            return response
         except BaseException as error:
-            client.close()
             raise normalize_network_error(
                 error,
                 "runtime",

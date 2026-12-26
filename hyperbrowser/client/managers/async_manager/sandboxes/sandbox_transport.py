@@ -13,6 +13,7 @@ from .....sandbox_common import (
     request_context,
     resolve_runtime_transport_target,
 )
+from .....transport.runtime_http import AsyncRuntimeHTTP
 from ...sandboxes.shared import (
     PROCESS_STREAM_IDLE_TIMEOUT_SECONDS,
     _build_query_path,
@@ -26,10 +27,12 @@ class RuntimeTransport:
         resolve_connection,
         timeout: float = 30.0,
         runtime_proxy_override: Optional[str] = None,
+        http: Optional[AsyncRuntimeHTTP] = None,
     ):
         self._resolve_connection = resolve_connection
         self._timeout = timeout
         self._runtime_proxy_override = runtime_proxy_override
+        self._http = http or AsyncRuntimeHTTP()
 
     async def request_json(
         self,
@@ -75,7 +78,7 @@ class RuntimeTransport:
         headers: Optional[Dict[str, str]] = None,
         chunk_size: int = 65536,
     ) -> AsyncIterator[bytes]:
-        client, response = await self._open_binary_stream(
+        response = await self._open_binary_stream(
             path,
             method=method,
             params=params,
@@ -87,7 +90,6 @@ class RuntimeTransport:
                     yield chunk
         finally:
             await response.aclose()
-            await client.aclose()
 
     async def stream_sse(
         self,
@@ -97,7 +99,7 @@ class RuntimeTransport:
         method: str = "GET",
         json_body: Optional[Dict[str, object]] = None,
     ) -> AsyncIterator[Dict[str, object]]:
-        client, response = await self._open_stream(
+        response = await self._open_stream(
             path, params=params, method=method, json_body=json_body
         )
         event_name = "message"
@@ -158,7 +160,6 @@ class RuntimeTransport:
                 yield trailing
         finally:
             await response.aclose()
-            await client.aclose()
 
     async def _request(
         self,
@@ -217,14 +218,13 @@ class RuntimeTransport:
         json_body: Optional[Dict[str, object]] = None,
     ):
         connection = await self._resolve_connection(False)
-        client, response = await self._send_stream(
+        response = await self._send_stream(
             connection, path, params=params, method=method, json_body=json_body
         )
         if response.status_code == 401 and allow_refresh:
             await response.aclose()
-            await client.aclose()
             refreshed = await self._resolve_connection(True)
-            client, response = await self._send_stream(
+            response = await self._send_stream(
                 refreshed, path, params=params, method=method, json_body=json_body
             )
 
@@ -250,9 +250,8 @@ class RuntimeTransport:
                 )
         except BaseException:
             await response.aclose()
-            await client.aclose()
             raise
-        return client, response
+        return response
 
     async def _open_binary_stream(
         self,
@@ -264,7 +263,7 @@ class RuntimeTransport:
         allow_refresh: bool = True,
     ):
         connection = await self._resolve_connection(False)
-        client, response = await self._send_binary_stream(
+        response = await self._send_binary_stream(
             connection,
             path,
             method=method,
@@ -273,9 +272,8 @@ class RuntimeTransport:
         )
         if response.status_code == 401 and allow_refresh:
             await response.aclose()
-            await client.aclose()
             refreshed = await self._resolve_connection(True)
-            client, response = await self._send_binary_stream(
+            response = await self._send_binary_stream(
                 refreshed,
                 path,
                 method=method,
@@ -286,7 +284,7 @@ class RuntimeTransport:
         if not response.is_success:
             await response.aread()
         ensure_response_ok(response, "runtime")
-        return client, response
+        return response
 
     async def _send(
         self,
@@ -307,20 +305,17 @@ class RuntimeTransport:
             self._runtime_proxy_override,
         )
         merged_headers = build_headers(connection.token, headers, target.host_header)
-        client = httpx.AsyncClient(
-            timeout=self._timeout if request_timeout is None else request_timeout
-        )
 
         try:
-            response = await client.request(
+            response = await self._http.client.request(
                 method,
                 target.url,
                 headers=merged_headers,
                 json=json_body,
                 content=content,
+                timeout=self._timeout if request_timeout is None else request_timeout,
             )
         except BaseException as error:
-            await client.aclose()
             raise normalize_network_error(
                 error,
                 "runtime",
@@ -328,8 +323,6 @@ class RuntimeTransport:
                 request_context(method, path),
             )
 
-        await response.aread()
-        await client.aclose()
         return response
 
     async def _send_binary_stream(
@@ -348,14 +341,15 @@ class RuntimeTransport:
             self._runtime_proxy_override,
         )
         merged_headers = build_headers(connection.token, headers, target.host_header)
-        client = httpx.AsyncClient(timeout=self._timeout)
+        client = self._http.client
 
         try:
-            request = client.build_request(method, target.url, headers=merged_headers)
+            request = client.build_request(
+                method, target.url, headers=merged_headers, timeout=self._timeout
+            )
             response = await client.send(request, stream=True)
-            return client, response
+            return response
         except BaseException as error:
-            await client.aclose()
             raise normalize_network_error(
                 error,
                 "runtime",
@@ -383,16 +377,19 @@ class RuntimeTransport:
             {"Accept": "text/event-stream"},
             target.host_header,
         )
-        client = httpx.AsyncClient(timeout=self._timeout)
+        client = self._http.client
 
         try:
             request = client.build_request(
-                method, target.url, headers=headers, json=json_body
+                method,
+                target.url,
+                headers=headers,
+                json=json_body,
+                timeout=self._timeout,
             )
             response = await client.send(request, stream=True)
-            return client, response
+            return response
         except BaseException as error:
-            await client.aclose()
             raise normalize_network_error(
                 error,
                 "runtime",

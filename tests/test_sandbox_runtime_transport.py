@@ -83,10 +83,10 @@ def test_sync_runtime_transport_does_not_retry_consumed_stream_body(monkeypatch)
     calls = []
 
     class FakeClient:
-        def __init__(self, timeout):
-            self.timeout = timeout
+        def __init__(self, **kwargs):
+            pass
 
-        def request(self, method, url, headers, json, content):
+        def request(self, method, url, headers, json, content, timeout):
             body = b"".join(content)
             calls.append({"headers": headers, "body": body})
             return httpx.Response(
@@ -130,10 +130,10 @@ async def test_async_runtime_transport_does_not_retry_consumed_stream_body(
     calls = []
 
     class FakeAsyncClient:
-        def __init__(self, timeout):
-            self.timeout = timeout
+        def __init__(self, **kwargs):
+            pass
 
-        async def request(self, method, url, headers, json, content):
+        async def request(self, method, url, headers, json, content, timeout):
             chunks = []
             async for chunk in content:
                 chunks.append(chunk)

@@ -164,6 +164,7 @@ class SandboxHandle:
             self._resolve_runtime_connection,
             service.runtime_timeout,
             service.runtime_proxy_override,
+            getattr(service, "runtime_http", None),
         )
         self.processes = SandboxProcessesApi(
             self._transport,
@@ -594,6 +595,7 @@ class SandboxManager:
     def __init__(self, client):
         self._client = client
         self.runtime_timeout = getattr(client, "timeout", 30)
+        self.runtime_http = getattr(client, "runtime_http", None)
         self.runtime_proxy_override = getattr(
             client.config,
             "runtime_proxy_override",

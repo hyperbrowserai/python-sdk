@@ -105,6 +105,7 @@ class SessionRuntimeHandle:
             self._resolve_runtime_connection,
             runtime_timeout,
             runtime_proxy_override,
+            getattr(service._client, "runtime_http", None),
         )
         self.processes = SandboxProcessesApi(
             self._transport,

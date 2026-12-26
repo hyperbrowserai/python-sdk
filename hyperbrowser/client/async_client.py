@@ -2,6 +2,7 @@ from typing import Optional
 
 from ..config import ClientConfig
 from ..transport.async_transport import AsyncTransport
+from ..transport.runtime_http import AsyncRuntimeHTTP
 from .base import HyperbrowserBase
 from .managers.async_manager.web import WebManager
 from .managers.async_manager.agents import Agents
@@ -39,6 +40,7 @@ class AsyncHyperbrowser(HyperbrowserBase):
         )
         self.timeout = timeout or 30
         self.transport.client.timeout = timeout
+        self.runtime_http = AsyncRuntimeHTTP()
         self.sessions = SessionManager(self)
         self.web = WebManager(self)
         self.scrape = ScrapeManager(self)
@@ -55,7 +57,10 @@ class AsyncHyperbrowser(HyperbrowserBase):
         self.vaults = VaultManager(self)
 
     async def close(self) -> None:
-        await self.transport.close()
+        try:
+            await self.runtime_http.close()
+        finally:
+            await self.transport.close()
 
     async def __aenter__(self):
         return self
