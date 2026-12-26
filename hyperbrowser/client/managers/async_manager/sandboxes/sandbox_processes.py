@@ -92,7 +92,12 @@ class SandboxProcessHandle:
             elif timeout_ms is not None and timeout_ms > 0:
                 timeout = timeout_ms / 1000
             if not self._collector.done():
-                await asyncio.wait_for(asyncio.shield(self._collector), timeout)
+                try:
+                    await asyncio.wait_for(asyncio.shield(self._collector), timeout)
+                except asyncio.TimeoutError:
+                    # Only _finish_stream() may still be running.
+                    if self._output.result is None:
+                        raise
             return self._collected_result()
         if self._secret_wait_context is not None:
             return await self._wait_with_secrets(timeout_ms, timeout_sec)
@@ -287,6 +292,7 @@ class SandboxProcessHandle:
                 self._output.consume(event)
                 self._changed.set()
                 if self._output.result is not None:
+                    await self._finish_stream()
                     return
             self._output.error = self._output.failure(
                 "Command stream ended before its completion event"
@@ -310,6 +316,18 @@ class SandboxProcessHandle:
                     self._output.error = self._output.failure(str(error))
             finally:
                 self._changed.set()
+
+    async def _finish_stream(self) -> None:
+        """Read to the end of the stream, so that its connection can be reused.
+
+        wait() waits for this too, so do not give a silent server long.
+        """
+        try:
+            await asyncio.wait_for(self._events.__anext__(), 1)
+        except Exception:
+            # StopAsyncIteration is the normal end. A timeout or a dropped connection
+            # only costs the reuse: the command has finished and its result is here.
+            pass
 
     async def disconnect(self) -> None:
         """Stop collecting output; the detached command continues running."""

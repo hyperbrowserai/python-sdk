@@ -1,6 +1,7 @@
 from typing import Optional
 
 from ..config import ClientConfig
+from ..transport.runtime_http import RuntimeHTTP
 from ..transport.sync import SyncTransport
 from .base import HyperbrowserBase
 from .managers.sync_manager.web import WebManager
@@ -39,6 +40,7 @@ class Hyperbrowser(HyperbrowserBase):
         )
         self.timeout = timeout or 30
         self.transport.client.timeout = timeout
+        self.runtime_http = RuntimeHTTP()
         self.sessions = SessionManager(self)
         self.web = WebManager(self)
         self.scrape = ScrapeManager(self)
@@ -55,4 +57,7 @@ class Hyperbrowser(HyperbrowserBase):
         self.vaults = VaultManager(self)
 
     def close(self) -> None:
-        self.transport.close()
+        try:
+            self.runtime_http.close()
+        finally:
+            self.transport.close()
