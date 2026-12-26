@@ -324,7 +324,9 @@ class SandboxProcessHandle:
             for _ in self._events:
                 pass
         except Exception:
-            pass  # The result is already here.
+            # A timeout or a dropped connection only costs the reuse: the command
+            # has finished and its result is here.
+            pass
 
     def disconnect(self) -> None:
         """Stop collecting output; the detached command continues running."""
@@ -335,6 +337,10 @@ class SandboxProcessHandle:
                         "Command output collection disconnected"
                     )
                 self._changed.notify_all()
+            if self._output.result is not None and self._collector is not None:
+                # The command has finished. Give _finish_stream() a moment, as
+                # closing the stream now would close its connection too.
+                self._collector.join(1)
             if self._close_stream is not None:
                 self._close_stream()
 

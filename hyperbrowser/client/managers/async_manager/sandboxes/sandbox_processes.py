@@ -92,7 +92,12 @@ class SandboxProcessHandle:
             elif timeout_ms is not None and timeout_ms > 0:
                 timeout = timeout_ms / 1000
             if not self._collector.done():
-                await asyncio.wait_for(asyncio.shield(self._collector), timeout)
+                try:
+                    await asyncio.wait_for(asyncio.shield(self._collector), timeout)
+                except asyncio.TimeoutError:
+                    # Only _finish_stream() may still be running.
+                    if self._output.result is None:
+                        raise
             return self._collected_result()
         if self._secret_wait_context is not None:
             return await self._wait_with_secrets(timeout_ms, timeout_sec)
@@ -320,7 +325,9 @@ class SandboxProcessHandle:
         try:
             await asyncio.wait_for(self._events.__anext__(), 1)
         except Exception:
-            pass  # Normally StopAsyncIteration. The result is already here.
+            # StopAsyncIteration is the normal end. A timeout or a dropped connection
+            # only costs the reuse: the command has finished and its result is here.
+            pass
 
     async def disconnect(self) -> None:
         """Stop collecting output; the detached command continues running."""
