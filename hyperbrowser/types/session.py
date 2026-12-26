@@ -198,6 +198,7 @@ class CreateSessionParams(TypedDict, total=False):
     allow_internet_access: Optional[bool]
     allow_out: Optional[List[str]]
     deny_out: Optional[List[str]]
+    private_hosts: Optional[List[str]]
     enable_window_manager: Optional[bool]
     enable_window_manager_taskbar: Optional[bool]
     region: Optional[SessionRegion]
