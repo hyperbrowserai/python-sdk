@@ -69,6 +69,11 @@ def server():
                 if self.server.ending == "silent":
                     self.server.stopped.wait(10)
                     return
+                if self.server.ending == "pinging":
+                    # Each ping resets the client's idle timeout.
+                    while not self.server.stopped.wait(0.1):
+                        self.chunk(b": ping\n\n")
+                    return
                 if self.server.ending == "dropped":
                     self.close_connection = True
                     return
@@ -223,7 +228,7 @@ async def test_async_exec_reuses_its_connection(server):
     assert server.connections == 1
 
 
-@pytest.mark.parametrize("ending", ["silent", "dropped"])
+@pytest.mark.parametrize("ending", ["silent", "dropped", "pinging"])
 def test_sync_result_survives_a_bad_stream_end(server, ending):
     server.ending = ending
     started = time.monotonic()
@@ -231,8 +236,16 @@ def test_sync_result_survives_a_bad_stream_end(server, ending):
     assert time.monotonic() - started < 3
 
 
+def test_sync_wait_does_not_leave_a_stream_open(server):
+    server.ending = "pinging"
+    process = SyncProcesses(_sync(server)).start("true")
+    assert process.wait().exit_code == 0
+    process._collector.join(3)
+    assert not process._collector.is_alive()
+
+
 @pytest.mark.anyio
-@pytest.mark.parametrize("ending", ["silent", "dropped"])
+@pytest.mark.parametrize("ending", ["silent", "dropped", "pinging"])
 async def test_async_result_survives_a_bad_stream_end(server, ending):
     server.ending = ending
     started = time.monotonic()

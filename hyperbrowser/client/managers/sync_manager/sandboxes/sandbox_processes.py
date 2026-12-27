@@ -320,6 +320,10 @@ class SandboxProcessHandle:
 
     def _finish_stream(self) -> None:
         """Read to the end of the stream, so that its connection can be reused."""
+        # The server's pings reset the read timeout, so limit the whole read.
+        limit = threading.Timer(1, self._close_stream)
+        limit.daemon = True
+        limit.start()
         try:
             for _ in self._events:
                 pass
@@ -327,6 +331,8 @@ class SandboxProcessHandle:
             # A timeout or a dropped connection only costs the reuse: the command
             # has finished and its result is here.
             pass
+        finally:
+            limit.cancel()
 
     def disconnect(self) -> None:
         """Stop collecting output; the detached command continues running."""
