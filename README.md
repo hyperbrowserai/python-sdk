@@ -600,6 +600,22 @@ def main():
 main()
 ```
 
+## Audit logs
+
+See who did what in your team. This needs an API key with the
+`audit-logs.read` scope, and a plan that includes audit logs.
+
+```python
+page = client.audit_logs.list({"action": "api-keys.*", "outcome": "denied"})
+for event in page.events:
+    print(event.timestamp, event.actor.email, event.action)
+```
+
+- `list` returns the last 24 hours by default, newest first, at most 100 events
+  a page. Pass `next_cursor` as `cursor`, with the same filters, for the next.
+- A period can be at most 31 days. Requests that only read data are left out
+  unless you pass `"include_reads": True`.
+
 ## Sandboxes
 
 The sync and async clients expose the same sandbox APIs through `client.sandboxes`.
