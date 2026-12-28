@@ -1,10 +1,12 @@
 """Exercise stream deadlines with real sockets, including HTTPX body reads."""
 
+import base64
 import json
 import threading
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import anyio
 import httpx
@@ -16,6 +18,7 @@ from hyperbrowser.client.managers.async_manager.sandboxes import (
 from hyperbrowser.client.managers.async_manager.sandboxes.sandbox_processes import (
     SandboxProcessesApi as AsyncProcesses,
 )
+from hyperbrowser.client.managers.sandboxes import process_output
 from hyperbrowser.client.managers.sync_manager.sandboxes import (
     sandbox_transport as sync_transport,
 )
@@ -101,7 +104,8 @@ def stream_server():
         thread.start()
         servers.append((server, thread, stopped))
         return SimpleNamespace(
-            url="http://127.0.0.1:{}".format(server.server_port), requests=requests
+            url="http://127.0.0.1:{}".format(server.server_port),
+            requests=requests,
         )
 
     yield start
@@ -214,7 +218,11 @@ async def test_quiet_process_and_heartbeats_outlive_request_timeout(
 
 
 @pytest.mark.anyio
-async def test_missing_heartbeats_fail_without_reexecuting(stream_server, client):
+async def test_missing_heartbeats_fail_without_reexecuting(
+    stream_server, client, monkeypatch
+):
+    monkeypatch.setattr(process_output, "STREAM_RESUME_WINDOW_SECONDS", 0)
+
     def respond(handler, stopped):
         handler.started()
         stopped.wait(10)
@@ -257,4 +265,189 @@ async def test_json_body_keeps_ordinary_request_timeout(stream_server, client):
     with pytest.raises(HyperbrowserError) as exc:
         await c.call(c.transport.request_json, "/sandbox/processes/p1")
     assert isinstance(exc.value.original_error, httpx.ReadTimeout)
+    assert len(server.requests) == 1
+
+
+def chunk(seq, data, encoded=True):
+    return {
+        "seq": seq,
+        "stream": "stdout",
+        "timestamp": seq,
+        **(
+            {"data": base64.b64encode(data).decode(), "encoding": "base64"}
+            if encoded
+            # What a sandbox without base64 replays sends.
+            else {"data": data.decode("utf-8", "replace")}
+        ),
+    }
+
+
+def completed(seq):
+    return {
+        "id": "p1",
+        "status": "exited",
+        "exit_code": 0,
+        "started_at": 1,
+        "completed_at": 2,
+        "last_seq": seq,
+    }
+
+
+def replay_from(handler):
+    query = parse_qs(urlsplit(handler.path).query)
+    assert query["encoding"] == ["base64"]
+    return int(query["from_seq"][0])
+
+
+@pytest.fixture
+def fast_resume(monkeypatch):
+    monkeypatch.setattr(process_output, "STREAM_RESUME_FIRST_DELAY_SECONDS", 0.01)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("silent", [False, True], ids=["dropped", "silent"])
+async def test_broken_stream_resumes_where_it_stopped(
+    stream_server, client, fast_resume, silent
+):
+    chunks = [b"a\xe2", b"\x82\xacb", b"c"]  # The second one ends a split euro sign.
+    failures = [502, 503]
+
+    def respond(handler, stopped):
+        if handler.command == "POST":
+            handler.started()
+            handler.event("output", chunk(1, chunks[0]))
+            if silent:
+                stopped.wait(2)
+            return  # The connection closes without a completion event.
+        if failures:
+            handler.headers_for(failures.pop(), "application/json")
+            handler.wfile.write(b'{"error":"sandbox handoff timed out"}')
+            return
+        first = replay_from(handler)
+        handler.headers_for()
+        handler.event("output", chunk(first, chunks[first - 1]))
+        if first == 2:
+            return  # Breaks a second time.
+        handler.event("done", completed(3))
+
+    server = stream_server(respond)
+    c = client(server, request_timeout=1, idle_timeout=0.25)
+    handle = await c.call(c.api.start, "quiet")
+    result = await c.call(handle.wait, timeout_sec=5)
+    assert (result.stdout, result.exit_code) == ("a€bc", 0)
+    assert [method for method, _ in server.requests] == ["POST"] + ["GET"] * 4
+    await c.call(handle.disconnect)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "status,body,code",
+    [
+        (410, {"error": "gone", "code": "replay_window_expired"}, "incomplete_output"),
+        (410, {"error": "sandbox session ended"}, None),
+        (404, {"error": "Process not found"}, None),
+    ],
+)
+async def test_permanent_errors_end_the_resume(
+    stream_server, client, fast_resume, status, body, code
+):
+    def respond(handler, stopped):
+        if handler.command == "POST":
+            handler.started()
+            return
+        handler.headers_for(status, "application/json")
+        handler.wfile.write(json.dumps(body).encode())
+
+    server = stream_server(respond)
+    c = client(server, request_timeout=1, idle_timeout=1)
+    handle = await c.call(c.api.start, "quiet")
+    with pytest.raises(HyperbrowserError) as exc:
+        await c.call(handle.wait, timeout_sec=5)
+    assert exc.value.code == code
+    if code is None:
+        assert exc.value.status_code == status
+    assert len(server.requests) == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("split", [False, True])
+async def test_text_replay_never_returns_a_damaged_character(
+    stream_server, client, fast_resume, split
+):
+    text = "€".encode()
+    parts = [text[:1], text[1:]] if split else [text, text]
+
+    def respond(handler, stopped):
+        if handler.command == "POST":
+            handler.started()
+            handler.event("output", chunk(1, parts[0]))
+            return
+        handler.headers_for()
+        handler.event("output", chunk(2, parts[1], encoded=False))
+        handler.event("done", completed(2))
+
+    c = client(stream_server(respond), request_timeout=1, idle_timeout=1)
+    handle = await c.call(c.api.start, "quiet")
+    if split:
+        with pytest.raises(HyperbrowserError, match="resumed exactly"):
+            await c.call(handle.wait, timeout_sec=5)
+    else:
+        assert (await c.call(handle.wait, timeout_sec=5)).stdout == "€€"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("ending", ["disconnect", "close"])
+async def test_disconnect_or_client_close_stops_resuming(stream_server, client, ending):
+    def respond(handler, stopped):
+        handler.started()
+        # Closing the sync client only ends a read once something arrives.
+        while not stopped.wait(0.1):
+            handler.event("keepalive", {})
+
+    server = stream_server(respond)
+    c = client(server, request_timeout=1, idle_timeout=5)
+    handle = await c.call(c.api.start, "quiet")
+    if ending == "disconnect":
+        await c.call(handle.disconnect)
+    else:
+        await c.call(c.transport._http.close)
+    with pytest.raises(HyperbrowserError):
+        await c.call(handle.wait, timeout_sec=3)
+    await anyio.sleep(0.5)
+    assert len(server.requests) == 1
+
+
+@pytest.mark.anyio
+async def test_resume_window_bounds_the_retries(stream_server, client, monkeypatch):
+    monkeypatch.setattr(process_output, "STREAM_RESUME_WINDOW_SECONDS", 0.3)
+
+    def respond(handler, stopped):
+        if handler.command == "POST":
+            handler.started()
+        else:
+            handler.headers_for(503, "application/json")
+            handler.wfile.write(b'{"error":"sandbox handoff timed out"}')
+
+    server = stream_server(respond)
+    c = client(server, request_timeout=1, idle_timeout=1)
+    handle = await c.call(c.api.start, "quiet")
+    with pytest.raises(HyperbrowserError, match="handoff timed out"):
+        await c.call(handle.wait, timeout_sec=5)
+    assert [method for method, _ in server.requests].count("POST") == 1
+
+
+@pytest.mark.anyio
+async def test_disconnect_interrupts_the_wait_between_attempts(
+    stream_server, client, monkeypatch
+):
+    monkeypatch.setattr(process_output, "STREAM_RESUME_FIRST_DELAY_SECONDS", 30)
+    monkeypatch.setattr(process_output, "STREAM_RESUME_MAX_DELAY_SECONDS", 30)
+    server = stream_server(lambda handler, stopped: handler.started())
+    c = client(server, request_timeout=1, idle_timeout=1)
+    handle = await c.call(c.api.start, "quiet")
+    await anyio.sleep(0.3)
+    with anyio.fail_after(3):
+        await c.call(handle.disconnect)
+        with pytest.raises(HyperbrowserError, match="disconnected"):
+            await c.call(handle.wait)
     assert len(server.requests) == 1

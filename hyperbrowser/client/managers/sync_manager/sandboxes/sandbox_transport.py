@@ -62,6 +62,10 @@ class RuntimeTransport:
         self._runtime_proxy_override = runtime_proxy_override
         self._http = http or RuntimeHTTP()
 
+    @property
+    def epoch(self) -> int:
+        return self._http.epoch
+
     def request_json(
         self,
         path: str,

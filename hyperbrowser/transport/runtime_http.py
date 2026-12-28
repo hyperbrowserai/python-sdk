@@ -28,6 +28,8 @@ class RuntimeHTTP:
         # By process ID, as a forked child must not write to its parent's sockets.
         # There is no lock, because a child could inherit it locked.
         self._clients: Dict[int, httpx.Client] = {}
+        # Changes at close(), so that a stream it ended is not resumed.
+        self.epoch = 0
 
     @property
     def client(self) -> httpx.Client:
@@ -42,6 +44,7 @@ class RuntimeHTTP:
         return client
 
     def close(self) -> None:
+        self.epoch += 1
         client = self._clients.pop(os.getpid(), None)
         if client is not None:
             client.close()
@@ -52,6 +55,8 @@ class AsyncRuntimeHTTP:
 
     def __init__(self) -> None:
         self._clients: Dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
+        # Changes at close(), so that a stream it ended is not resumed.
+        self.epoch = 0
 
     def _drop_closed_loops(self) -> None:
         # aclose() needs the client's own loop, which can no longer run. Python
@@ -71,6 +76,7 @@ class AsyncRuntimeHTTP:
 
     async def close(self) -> None:
         """Close the running loop's connections, and drop those of closed loops."""
+        self.epoch += 1
         self._drop_closed_loops()
         client = self._clients.pop(asyncio.get_running_loop(), None)
         if client is not None:
