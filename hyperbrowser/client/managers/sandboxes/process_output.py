@@ -67,6 +67,7 @@ class ProcessOutput:
         self.size = 0
         self.seq = 0
         self.resumed = False
+        self._last_failure: Optional[HyperbrowserError] = None
         self.events: List[SandboxProcessOutputEvent] = []
         self.result: Optional[SandboxProcessResult] = None
         self.error: Optional[BaseException] = None
@@ -81,8 +82,9 @@ class ProcessOutput:
         message: str,
         code: str = "incomplete_output",
         details: Optional[Dict[str, int]] = None,
+        cause: Optional[BaseException] = None,
     ) -> HyperbrowserError:
-        return HyperbrowserError(
+        self._last_failure = HyperbrowserError(
             message,
             code=code,
             service="runtime",
@@ -91,7 +93,9 @@ class ProcessOutput:
                 "last_seq": self.seq,
                 **(details or {}),
             },
+            cause=cause,
         )
+        return self._last_failure
 
     def resume_request(self) -> Dict[str, object]:
         """Arguments for reading the output that has not arrived yet."""
@@ -103,16 +107,14 @@ class ProcessOutput:
 
     def stream_failure(self, error: BaseException) -> BaseException:
         """The error to report once the stream cannot be resumed."""
-        if isinstance(error, HyperbrowserError):
-            if error.code == "replay_window_expired":
-                return self.failure(
-                    "Command output stream was interrupted, and the sandbox no "
-                    "longer has the missing output"
-                )
-            if error.code is not None or error.status_code is not None:
-                return error
+        if error is self._last_failure:
+            return error  # The output itself is wrong, not the stream.
         reason = str(error) or type(error).__name__
-        return self.failure(f"Command output stream was interrupted: {reason}")
+        if getattr(error, "code", None) == "replay_window_expired":
+            reason = "the sandbox no longer has the missing output"
+        return self.failure(
+            f"Command output stream was interrupted: {reason}", cause=error
+        )
 
     def consume(self, event) -> None:
         kind, data = event["event"], event["data"]

@@ -341,15 +341,15 @@ async def test_broken_stream_resumes_where_it_stopped(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "status,body,code",
+    "status,body,reason",
     [
-        (410, {"error": "gone", "code": "replay_window_expired"}, "incomplete_output"),
-        (410, {"error": "sandbox session ended"}, None),
-        (404, {"error": "Process not found"}, None),
+        (410, {"error": "gone", "code": "replay_window_expired"}, "no longer has"),
+        (410, {"error": "sandbox session ended"}, "session ended"),
+        (404, {"error": "session not found", "code": "not_found"}, "not found"),
     ],
 )
 async def test_permanent_errors_end_the_resume(
-    stream_server, client, fast_resume, status, body, code
+    stream_server, client, fast_resume, status, body, reason
 ):
     def respond(handler, stopped):
         if handler.command == "POST":
@@ -361,11 +361,12 @@ async def test_permanent_errors_end_the_resume(
     server = stream_server(respond)
     c = client(server, request_timeout=1, idle_timeout=1)
     handle = await c.call(c.api.start, "quiet")
-    with pytest.raises(HyperbrowserError) as exc:
+    with pytest.raises(HyperbrowserError, match=reason) as exc:
         await c.call(handle.wait, timeout_sec=5)
-    assert exc.value.code == code
-    if code is None:
-        assert exc.value.status_code == status
+    # The same code as before streams were resumed.
+    assert exc.value.code == "incomplete_output"
+    assert not exc.value.retryable
+    assert exc.value.cause.status_code == status
     assert len(server.requests) == 2
 
 
