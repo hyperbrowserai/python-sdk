@@ -3,6 +3,8 @@ import base64
 import time
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Union
 
+import httpx
+
 from ...._request import coerce_request
 from .....models.sandbox import (
     SandboxExecParams,
@@ -473,8 +475,8 @@ class SandboxProcessesApi:
         try:
             try:
                 started = await events.__anext__()
-            except StopAsyncIteration:
-                raise missing_start_event() from None
+            except (StopAsyncIteration, httpx.TransportError) as error:
+                raise missing_start_event(error) from error
             if started["event"] != "started":
                 raise RuntimeError("Expected process start event")
             handle = SandboxProcessHandle(

@@ -186,12 +186,13 @@ class ProcessOutput:
             )
 
 
-def missing_start_event() -> HyperbrowserError:
+def missing_start_event(cause: Optional[Exception] = None) -> HyperbrowserError:
     return HyperbrowserError(
         "The command stream ended before its start event. The command may have "
         "started; do not retry it automatically.",
         code="incomplete_output",
         service="runtime",
+        cause=cause,
     )
 
 

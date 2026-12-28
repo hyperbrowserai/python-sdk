@@ -3,6 +3,8 @@ import time
 import threading
 from typing import Any, Callable, Dict, List, Optional, Union
 
+import httpx
+
 from ...._request import coerce_request
 from .....models.sandbox import (
     SandboxExecParams,
@@ -487,9 +489,10 @@ class SandboxProcessesApi:
             on_open=close_stream.append,
         )
         try:
-            started = next(events, None)
-            if started is None:
-                raise missing_start_event()
+            try:
+                started = next(events)
+            except (StopIteration, httpx.TransportError) as error:
+                raise missing_start_event(error) from error
             if started["event"] != "started":
                 raise RuntimeError("Expected process start event")
             handle = SandboxProcessHandle(

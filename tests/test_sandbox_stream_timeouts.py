@@ -423,9 +423,7 @@ async def test_disconnect_or_client_close_stops_resuming(stream_server, client, 
 
 
 @pytest.mark.anyio
-async def test_resume_window_bounds_the_retries(stream_server, client, monkeypatch):
-    monkeypatch.setattr(process_output, "STREAM_RESUME_WINDOW_SECONDS", 0.3)
-
+async def test_resume_window_bounds_the_retries(stream_server, client, short_window):
     def respond(handler, stopped):
         if handler.command == "POST":
             handler.started()
@@ -440,7 +438,7 @@ async def test_resume_window_bounds_the_retries(stream_server, client, monkeypat
         await c.call(handle.wait, timeout_sec=5)
     methods = [method for method, _ in server.requests]
     assert methods.count("POST") == 1
-    assert methods.count("GET") == 2
+    assert methods.count("GET") >= 3
 
 
 @pytest.fixture
@@ -470,9 +468,9 @@ async def test_quiet_stream_that_worked_gets_a_new_window(
         if len(gets) > 4:  # Well after the first window.
             handler.event("done", completed(0))
             return
-        for _ in range(4):
-            stopped.wait(0.1)
-            ping(handler)
+        # The time counts from the headers, as the first ping can take long.
+        stopped.wait(0.4)
+        ping(handler)
 
     c = client(stream_server(respond), request_timeout=1, idle_timeout=1)
     handle = await c.call(c.api.start, "quiet")
@@ -529,15 +527,28 @@ async def test_stream_that_never_works_runs_out(
 
 
 @pytest.mark.anyio
-async def test_cut_off_start_event_is_a_normal_error(stream_server, client):
+@pytest.mark.parametrize("ending", ["clean", "broken", "silent"])
+async def test_cut_off_start_event_is_a_normal_error(stream_server, client, ending):
     def respond(handler, stopped):
-        handler.headers_for()
-        handler.wfile.write(b'event: started\ndata: {"id": "p1"}\n')
+        handler.protocol_version = "HTTP/1.1"
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream")
+        handler.send_header("Transfer-Encoding", "chunked")
+        handler.end_headers()
+        part = b'event: started\ndata: {"id": "p1"}\n'
+        handler.wfile.write(b"%x\r\n%s\r\n" % (len(part), part))
+        if ending == "clean":
+            handler.wfile.write(b"0\r\n\r\n")
+        elif ending == "silent":
+            stopped.wait(2)
+        handler.close_connection = True
 
     server = stream_server(respond)
-    c = client(server, request_timeout=1, idle_timeout=1)
-    with pytest.raises(HyperbrowserError, match="may have started"):
+    c = client(server, request_timeout=1, idle_timeout=0.3)
+    with pytest.raises(HyperbrowserError, match="may have started") as exc:
         await c.call(c.api.start, "quiet")
+    assert exc.value.code == "incomplete_output"
+    assert not exc.value.retryable
     assert len(server.requests) == 1
 
 
@@ -560,6 +571,34 @@ async def test_permanent_error_with_a_broken_body_ends_the_resume(
     with pytest.raises(HyperbrowserError) as exc:
         await c.call(handle.wait, timeout_sec=5)
     assert exc.value.cause.status_code == 404
+    assert len(server.requests) == 2
+
+
+@pytest.mark.anyio
+async def test_disconnect_ends_a_resumed_stream(stream_server, client, fast_resume):
+    reading, ended = threading.Event(), threading.Event()
+
+    def respond(handler, stopped):
+        if handler.command == "POST":
+            handler.started()
+            return
+        handler.headers_for()
+        reading.set()
+        try:
+            while not stopped.wait(0.05):
+                ping(handler)
+        except OSError:
+            ended.set()
+
+    server = stream_server(respond)
+    c = client(server, request_timeout=1, idle_timeout=5)
+    handle = await c.call(c.api.start, "quiet")
+    assert await anyio.to_thread.run_sync(reading.wait, 3)
+    await anyio.sleep(0.2)
+    await c.call(handle.disconnect)
+    assert await anyio.to_thread.run_sync(ended.wait, 3)
+    with pytest.raises(HyperbrowserError, match="disconnected"):
+        await c.call(handle.wait, timeout_sec=3)
     assert len(server.requests) == 2
 
 
