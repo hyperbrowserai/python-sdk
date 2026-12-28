@@ -17,6 +17,9 @@ DEFAULT_MAX_PROCESS_OUTPUT_BYTES = 64 * 1024 * 1024
 STREAM_RESUME_WINDOW_SECONDS = 300.0
 STREAM_RESUME_FIRST_DELAY_SECONDS = 0.25
 STREAM_RESUME_MAX_DELAY_SECONDS = 5.0
+# A quiet command's stream carries only pings, every 15 seconds. Once a stream
+# has worked for this long, a later break counts as a new one.
+STREAM_HEALTHY_SECONDS = 10.0
 _RESUMABLE_STATUS_CODES = {429, 502, 503, 504}
 
 
@@ -41,13 +44,23 @@ class StreamResume:
     def __init__(self) -> None:
         self._broken_since: Optional[float] = None
         self._attempts = 0
+        self._opened: Optional[float] = None
 
     def progress(self) -> None:
         self._broken_since = None
         self._attempts = 0
 
+    def received(self) -> None:
+        """The stream delivered something, if only its headers or a ping."""
+        now = time.monotonic()
+        if self._opened is None:
+            self._opened = now
+        elif now - self._opened >= STREAM_HEALTHY_SECONDS:
+            self.progress()
+
     def delay(self, error: BaseException) -> Optional[float]:
         """Seconds to wait before the next attempt, or None to give up."""
+        self._opened = None
         if not _is_resumable(error):
             return None
         now = time.monotonic()
@@ -171,6 +184,19 @@ class ProcessOutput:
                 str(data.get("error", "Command stream failed")),
                 data.get("code", "incomplete_output"),
             )
+
+
+def missing_start_event() -> HyperbrowserError:
+    return HyperbrowserError(
+        "The command stream ended before its start event. The command may have "
+        "started; do not retry it automatically.",
+        code="incomplete_output",
+        service="runtime",
+    )
+
+
+def client_closed() -> HyperbrowserError:
+    return HyperbrowserError("the client was closed", service="runtime")
 
 
 def validate_output_limit(value: int) -> None:

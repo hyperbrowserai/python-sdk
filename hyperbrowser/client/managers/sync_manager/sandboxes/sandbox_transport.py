@@ -20,6 +20,7 @@ from ...sandboxes.shared import (
     PROCESS_STREAM_IDLE_TIMEOUT_SECONDS,
     _build_query_path,
     _is_replayable_http_content,
+    without_body,
 )
 
 
@@ -129,6 +130,7 @@ class RuntimeTransport:
         method: str = "GET",
         json_body: Optional[Dict[str, object]] = None,
         on_open: Optional[Callable] = None,
+        on_activity: Optional[Callable[[], None]] = None,
     ) -> Iterator[Dict[str, object]]:
         response = self._open_stream(
             path, params=params, method=method, json_body=json_body
@@ -173,7 +175,11 @@ class RuntimeTransport:
             return event
 
         try:
+            if on_activity is not None:
+                on_activity()  # The headers arrived.
             for line in response.iter_lines():
+                if on_activity is not None:
+                    on_activity()
                 # HTTPX < 0.24 includes line terminators in iter_lines().
                 line = line.rstrip("\r\n")
                 if line == "":
@@ -272,7 +278,11 @@ class RuntimeTransport:
 
         try:
             if not response.is_success:
-                response.read()
+                try:
+                    response.read()
+                except httpx.TransportError:
+                    # The status says enough, and must not be lost.
+                    response = without_body(response)
             ensure_response_ok(response, "runtime")
             if method == "POST" and "text/event-stream" not in response.headers.get(
                 "content-type", ""

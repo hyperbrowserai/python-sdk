@@ -38,6 +38,8 @@ from ...sandboxes.process_output import (
     ProcessOutput,
     StreamEnded,
     StreamResume,
+    client_closed,
+    missing_start_event,
     validate_output_limit,
 )
 from .sandbox_transport import RuntimeTransport
@@ -312,7 +314,9 @@ class SandboxProcessHandle:
                         self._output.error = self._output.stream_failure(error)
                         return
                 self._events = self._transport.stream_sse(
-                    on_open=self._stream_opened, **self._output.resume_request()
+                    on_open=self._stream_opened,
+                    on_activity=lambda: self._stream_active(resume),
+                    **self._output.resume_request(),
                 )
         finally:
             with self._changed:
@@ -326,6 +330,13 @@ class SandboxProcessHandle:
             # disconnect() ran while this stream was being opened.
             close_stream()
 
+    def _stream_active(self, resume: StreamResume) -> None:
+        if getattr(self._transport, "epoch", None) != self._epoch:
+            # The client was closed while this stream was being opened, which
+            # opened a new client.
+            raise client_closed()
+        resume.received()
+
     def _read_stream(self, resume: StreamResume) -> Optional[Exception]:
         """Read the open stream. Returns what broke it, or None at completion."""
         try:
@@ -335,7 +346,8 @@ class SandboxProcessHandle:
                         return None
                     self._output.consume(event)
                     self._changed.notify_all()
-                resume.progress()
+                if event["event"] == "output":
+                    resume.progress()
                 if self._output.result is not None:
                     self._finish_stream()
                     return None
@@ -475,7 +487,9 @@ class SandboxProcessesApi:
             on_open=close_stream.append,
         )
         try:
-            started = next(events)
+            started = next(events, None)
+            if started is None:
+                raise missing_start_event()
             if started["event"] != "started":
                 raise RuntimeError("Expected process start event")
             handle = SandboxProcessHandle(

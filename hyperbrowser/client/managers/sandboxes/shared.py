@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Union
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
+import httpx
 from websockets.sync.client import connect as _sync_ws_connect
 
 from ..._request import coerce_request, dump_request
@@ -440,3 +441,13 @@ def _normalize_terminal_status(entry: Dict[str, object]) -> SandboxTerminalStatu
             if isinstance(chunk, dict)
         ]
     return SandboxTerminalStatus(**normalized)
+
+
+def without_body(response: httpx.Response) -> httpx.Response:
+    """The same response, for when its body could not be read."""
+    headers = response.headers.copy()
+    for name in ("content-encoding", "content-length", "transfer-encoding"):
+        headers.pop(name, None)
+    return httpx.Response(
+        response.status_code, headers=headers, request=response.request
+    )

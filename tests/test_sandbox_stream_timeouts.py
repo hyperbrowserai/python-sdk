@@ -438,7 +438,161 @@ async def test_resume_window_bounds_the_retries(stream_server, client, monkeypat
     handle = await c.call(c.api.start, "quiet")
     with pytest.raises(HyperbrowserError, match="handoff timed out"):
         await c.call(handle.wait, timeout_sec=5)
-    assert [method for method, _ in server.requests].count("POST") == 1
+    methods = [method for method, _ in server.requests]
+    assert methods.count("POST") == 1
+    assert methods.count("GET") == 2
+
+
+@pytest.fixture
+def short_window(monkeypatch, fast_resume):
+    monkeypatch.setattr(process_output, "STREAM_RESUME_MAX_DELAY_SECONDS", 0.05)
+    monkeypatch.setattr(process_output, "STREAM_RESUME_WINDOW_SECONDS", 0.6)
+    monkeypatch.setattr(process_output, "STREAM_HEALTHY_SECONDS", 0.25)
+
+
+def ping(handler):
+    handler.wfile.write(b": ping\n\n")
+    handler.wfile.flush()
+
+
+@pytest.mark.anyio
+async def test_quiet_stream_that_worked_gets_a_new_window(
+    stream_server, client, short_window
+):
+    gets = []
+
+    def respond(handler, stopped):
+        if handler.command == "POST":
+            handler.started()
+            return
+        gets.append(1)
+        handler.headers_for()
+        if len(gets) > 4:  # Well after the first window.
+            handler.event("done", completed(0))
+            return
+        for _ in range(4):
+            stopped.wait(0.1)
+            ping(handler)
+
+    c = client(stream_server(respond), request_timeout=1, idle_timeout=1)
+    handle = await c.call(c.api.start, "quiet")
+    assert (await c.call(handle.wait, timeout_sec=5)).exit_code == 0
+    assert len(gets) == 5
+
+
+@pytest.mark.anyio
+async def test_output_starts_a_new_window(
+    stream_server, client, short_window, monkeypatch
+):
+    monkeypatch.setattr(process_output, "STREAM_HEALTHY_SECONDS", 60)
+
+    def respond(handler, stopped):
+        if handler.command == "POST":
+            handler.started()
+            return
+        first = replay_from(handler)
+        handler.headers_for()
+        stopped.wait(0.2)
+        handler.event("output", chunk(first, b"x"))
+        if first == 6:
+            handler.event("done", completed(6))
+
+    c = client(stream_server(respond), request_timeout=1, idle_timeout=1)
+    handle = await c.call(c.api.start, "quiet")
+    assert (await c.call(handle.wait, timeout_sec=5)).stdout == "x" * 6
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("sent", ["nothing", "ping", "keepalive", "silence"])
+async def test_stream_that_never_works_runs_out(
+    stream_server, client, short_window, sent
+):
+    def respond(handler, stopped):
+        if handler.command == "POST":
+            handler.started()
+            return
+        handler.headers_for()
+        if sent == "ping":
+            ping(handler)
+        elif sent == "keepalive":
+            handler.event("keepalive", {})
+        elif sent == "silence":
+            stopped.wait(2)  # Being open is not enough.
+
+    server = stream_server(respond)
+    c = client(server, request_timeout=1, idle_timeout=0.3)
+    handle = await c.call(c.api.start, "quiet")
+    with pytest.raises(HyperbrowserError, match="interrupted") as exc:
+        await c.call(handle.wait, timeout_sec=5)
+    assert exc.value.code == "incomplete_output"
+    assert len(server.requests) >= 3
+
+
+@pytest.mark.anyio
+async def test_cut_off_start_event_is_a_normal_error(stream_server, client):
+    def respond(handler, stopped):
+        handler.headers_for()
+        handler.wfile.write(b'event: started\ndata: {"id": "p1"}\n')
+
+    server = stream_server(respond)
+    c = client(server, request_timeout=1, idle_timeout=1)
+    with pytest.raises(HyperbrowserError, match="may have started"):
+        await c.call(c.api.start, "quiet")
+    assert len(server.requests) == 1
+
+
+@pytest.mark.anyio
+async def test_permanent_error_with_a_broken_body_ends_the_resume(
+    stream_server, client, fast_resume
+):
+    def respond(handler, stopped):
+        if handler.command == "POST":
+            handler.started()
+            return
+        handler.send_response(404)
+        handler.send_header("Content-Length", "100")
+        handler.end_headers()
+        handler.wfile.write(b'{"err')
+
+    server = stream_server(respond)
+    c = client(server, request_timeout=1, idle_timeout=1)
+    handle = await c.call(c.api.start, "quiet")
+    with pytest.raises(HyperbrowserError) as exc:
+        await c.call(handle.wait, timeout_sec=5)
+    assert exc.value.cause.status_code == 404
+    assert len(server.requests) == 2
+
+
+@pytest.mark.anyio
+async def test_client_closed_while_reopening_ends_the_stream(
+    stream_server, client, fast_resume
+):
+    def respond(handler, stopped):
+        handler.started() if handler.command == "POST" else handler.headers_for()
+        while handler.command == "GET" and not stopped.wait(0.1):
+            ping(handler)
+
+    c = client(stream_server(respond), request_timeout=1, idle_timeout=1)
+    resolve, calls = c.transport._resolve_connection, []
+
+    # Close it after the collector has checked that it is open.
+    def closing(refresh):
+        calls.append(1)
+        if len(calls) == 2:
+            c.transport._http.close()
+        return resolve(refresh)
+
+    async def async_closing(refresh):
+        calls.append(1)
+        if len(calls) == 2:
+            await c.transport._http.close()
+        return await resolve(refresh)
+
+    asynchronous = isinstance(c.api, AsyncProcesses)
+    c.transport._resolve_connection = async_closing if asynchronous else closing
+    handle = await c.call(c.api.start, "quiet")
+    with pytest.raises(HyperbrowserError, match="client was closed"):
+        await c.call(handle.wait, timeout_sec=3)
 
 
 @pytest.mark.anyio
