@@ -305,9 +305,9 @@ def fast_resume(monkeypatch):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("silent", [False, True], ids=["dropped", "silent"])
+@pytest.mark.parametrize("ending", ["dropped", "silent", "cut", "cut after line"])
 async def test_broken_stream_resumes_where_it_stopped(
-    stream_server, client, fast_resume, silent
+    stream_server, client, fast_resume, ending
 ):
     chunks = [b"a\xe2", b"\x82\xacb", b"c"]  # The second one ends a split euro sign.
     failures = [502, 503]
@@ -316,8 +316,12 @@ async def test_broken_stream_resumes_where_it_stopped(
         if handler.command == "POST":
             handler.started()
             handler.event("output", chunk(1, chunks[0]))
-            if silent:
+            if ending == "silent":
                 stopped.wait(2)
+            elif ending == "cut":  # In the middle of the next event.
+                handler.wfile.write(b'event: output\ndata: {"seq": 2, "str')
+            elif ending == "cut after line":
+                handler.wfile.write(b"event: output\n")
             return  # The connection closes without a completion event.
         if failures:
             handler.headers_for(failures.pop(), "application/json")
