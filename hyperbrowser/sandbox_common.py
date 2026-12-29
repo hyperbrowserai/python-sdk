@@ -151,6 +151,34 @@ def parse_error_payload(
     return message, code, details
 
 
+DEFAULT_CREATE_WAIT_SECONDS = 180.0
+# The first sandbox on a new worker starts slowest. A client that gives up before
+# the answer loses the ID of a running sandbox.
+WAITED_CREATE_TIMEOUT_SECONDS = 120.0
+
+
+def worker_wait_seconds(error: HyperbrowserError) -> Optional[float]:
+    """How long to wait before creating again, if no worker has room yet.
+
+    The API sends both ``retryable`` and ``Retry-After`` only when it created
+    nothing. The 429 of the session limit has neither.
+    """
+    if (
+        error.status_code != 429
+        or not isinstance(error.details, dict)
+        or error.details.get("retryable") is not True
+    ):
+        return None
+    try:
+        seconds = float(error.response.headers["Retry-After"])
+    except (AttributeError, KeyError, ValueError):
+        return None
+    if not seconds > 0:
+        return None
+    # Never sooner than asked, and spread clients that were refused together.
+    return min(seconds, 60.0) * random.uniform(1, 1.25)
+
+
 def _parse_error_payload(
     raw_text: str, fallback_message: str
 ) -> Tuple[str, Optional[str], Any, Optional[json.JSONDecodeError]]:

@@ -74,6 +74,8 @@ from ....types import (
     StartSandboxFromSnapshotParams as StartSandboxFromSnapshotParamsDict,
 )
 from ....sandbox_common import (
+    DEFAULT_CREATE_WAIT_SECONDS,
+    WAITED_CREATE_TIMEOUT_SECONDS,
     RuntimeConnection,
     ensure_response_ok,
     get_retry_delay_seconds,
@@ -81,6 +83,7 @@ from ....sandbox_common import (
     request_context,
     parse_json_response,
     should_retry_get,
+    worker_wait_seconds,
 )
 from ..sandboxes.image_resolution import (
     image_build_name,
@@ -605,9 +608,28 @@ class SandboxManager:
     async def create(
         self,
         params: Union[CreateSandboxParamsDict, CreateSandboxParams],
+        *,
+        max_wait: float = DEFAULT_CREATE_WAIT_SECONDS,
     ) -> SandboxHandle:
-        detail = await self._create_detail(params)
-        return self.attach(detail)
+        """Create a sandbox.
+
+        While no Spot worker has room, this keeps trying for up to ``max_wait``
+        seconds, because a new worker takes about a minute to start. 0 fails at
+        once.
+        """
+        deadline = time.monotonic() + max_wait
+        request_timeout = None
+        while True:
+            try:
+                return self.attach(await self._create_detail(params, request_timeout))
+            except HyperbrowserError as error:
+                pause = worker_wait_seconds(error)
+                if pause is None or time.monotonic() + pause > deadline:
+                    raise
+            await asyncio.sleep(pause)
+            request_timeout = max(
+                self.runtime_timeout or 0, WAITED_CREATE_TIMEOUT_SECONDS
+            )
 
     async def start_from_snapshot(
         self,
@@ -674,7 +696,9 @@ class SandboxManager:
                 )
             )
             for image in response.images:
-                if image.image_name != image_name or not (image.uploaded or image.ready):
+                if image.image_name != image_name or not (
+                    image.uploaded or image.ready
+                ):
                     continue
                 if not enable_gpu_builds or image.gpu_image_ready is True:
                     return image
@@ -1416,6 +1440,7 @@ class SandboxManager:
     async def _create_detail(
         self,
         params: Union[CreateSandboxParamsDict, CreateSandboxParams],
+        request_timeout: Optional[float] = None,
     ) -> SandboxDetail:
         normalized = coerce_request(params, CreateSandboxParams)
         data = dump_request(normalized, CreateSandboxParams)
@@ -1425,7 +1450,9 @@ class SandboxManager:
             or normalized.one_password is not None
         )
         try:
-            payload = await self._request("POST", "/sandbox", data=data)
+            payload = await self._request(
+                "POST", "/sandbox", data=data, request_timeout=request_timeout
+            )
             detail = SandboxDetail(**payload)
             if delivers_secrets and not detail.id.strip():
                 raise ValueError(
