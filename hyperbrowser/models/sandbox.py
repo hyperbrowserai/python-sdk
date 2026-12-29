@@ -274,7 +274,7 @@ class SessionRuntimeDetail(SandboxBaseModel):
 
     id: str
     status: SessionStatus
-    region: Optional[Union[SessionRegion, str]] = None
+    region: Optional[SessionRegion] = None
     session_url: Optional[str] = Field(default=None, alias="sessionUrl")
     runtime: Optional[SandboxRuntimeTarget] = None
     token: Optional[str] = None
