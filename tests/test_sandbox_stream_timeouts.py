@@ -553,28 +553,6 @@ async def test_cut_off_start_event_is_a_normal_error(stream_server, client, endi
 
 
 @pytest.mark.anyio
-async def test_permanent_error_with_a_broken_body_ends_the_resume(
-    stream_server, client, fast_resume
-):
-    def respond(handler, stopped):
-        if handler.command == "POST":
-            handler.started()
-            return
-        handler.send_response(404)
-        handler.send_header("Content-Length", "100")
-        handler.end_headers()
-        handler.wfile.write(b'{"err')
-
-    server = stream_server(respond)
-    c = client(server, request_timeout=1, idle_timeout=1)
-    handle = await c.call(c.api.start, "quiet")
-    with pytest.raises(HyperbrowserError) as exc:
-        await c.call(handle.wait, timeout_sec=5)
-    assert exc.value.cause.status_code == 404
-    assert len(server.requests) == 2
-
-
-@pytest.mark.anyio
 async def test_disconnect_ends_a_resumed_stream(stream_server, client, fast_resume):
     reading, ended = threading.Event(), threading.Event()
 

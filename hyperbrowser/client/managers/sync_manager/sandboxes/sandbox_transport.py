@@ -20,7 +20,6 @@ from ...sandboxes.shared import (
     PROCESS_STREAM_IDLE_TIMEOUT_SECONDS,
     _build_query_path,
     _is_replayable_http_content,
-    without_body,
 )
 
 
@@ -278,11 +277,7 @@ class RuntimeTransport:
 
         try:
             if not response.is_success:
-                try:
-                    response.read()
-                except httpx.TransportError:
-                    # The status says enough, and must not be lost.
-                    response = without_body(response)
+                response.read()
             ensure_response_ok(response, "runtime")
             if method == "POST" and "text/event-stream" not in response.headers.get(
                 "content-type", ""
