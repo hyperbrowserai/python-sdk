@@ -32,13 +32,15 @@ STARTING = answer(
 def create(request, monkeypatch):
     """Runs one create against fixed answers, on a clock that only sleeps move."""
 
-    def run(answers, **options):
+    def run(answers, params=None, **options):
+        params = params or {"image_name": "node"}
         clock = SimpleNamespace(now=1000.0)
-        seen = SimpleNamespace(pauses=[], timeouts=[], error=None)
+        seen = SimpleNamespace(pauses=[], timeouts=[], bodies=[], error=None)
         left = list(answers)
 
         def respond(method, url, **kwargs):
             seen.timeouts.append(kwargs.get("timeout"))
+            seen.bodies.append(kwargs["json"])
             return left.pop(0)
 
         def sleep(seconds):
@@ -69,10 +71,10 @@ def create(request, monkeypatch):
             if is_async:
                 monkeypatch.setattr(module.asyncio, "sleep", sleep_async)
                 asyncio.new_event_loop().run_until_complete(
-                    manager.create({"image_name": "node"}, **options)
+                    manager.create(params, **options)
                 )
             else:
-                manager.create({"image_name": "node"}, **options)
+                manager.create(params, **options)
         except HyperbrowserError as error:
             seen.error = error
         assert not left, "answers left over"
@@ -127,3 +129,14 @@ def test_create_does_not_repeat_other_failures(create, response):
 def test_create_does_not_wait_if_told_so(create):
     seen = create([STARTING], max_wait=0)
     assert seen.error.code == "SPOT_WORKERS_STARTING"
+
+
+def test_every_attempt_sends_the_same_request(create):
+    hosts = (host for host in ["10.0.0.0/8"])
+    seen = create(
+        [STARTING, CREATED],
+        params={"image_name": "node", "deny_out": hosts},
+    )
+    assert seen.error is None
+    assert len(seen.bodies) == 2 and seen.bodies[0] == seen.bodies[1]
+    assert "10.0.0.0/8" in str(seen.bodies[1])

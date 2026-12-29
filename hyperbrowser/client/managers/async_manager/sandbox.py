@@ -617,11 +617,14 @@ class SandboxManager:
         seconds, because a new worker takes about a minute to start. 0 fails at
         once.
         """
+        # Read the parameters once: a generator among them has only one pass.
+        request = coerce_request(params, CreateSandboxParams)
         deadline = time.monotonic() + max_wait
         request_timeout = None
         while True:
             try:
-                return self.attach(await self._create_detail(params, request_timeout))
+                detail = await self._create_detail(request, request_timeout)
+                break
             except HyperbrowserError as error:
                 pause = worker_wait_seconds(error)
                 if pause is None or time.monotonic() + pause > deadline:
@@ -630,6 +633,7 @@ class SandboxManager:
             request_timeout = max(
                 self.runtime_timeout or 0, WAITED_CREATE_TIMEOUT_SECONDS
             )
+        return self.attach(detail)
 
     async def start_from_snapshot(
         self,
