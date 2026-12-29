@@ -36,14 +36,27 @@ SandboxGpuType = Literal[
     "RTX-PRO-6000",
 ]
 SandboxRuntimeClass = Literal["firecracker", "gvisor-cpu"]
-SandboxRegion = Literal[
-    "us-central",
-    "asia-south",
-    "us-dev",
-    "europe-west",
-    "us-west",
-    "us-east",
-    "us",
+# The API adds regions between SDK releases. Listing the known ones helps editors,
+# and accepting any other string keeps an older SDK able to read every sandbox.
+SandboxRegion = Union[
+    Literal[
+        "us-central",
+        "asia-south",
+        "us-dev",
+        "europe-west",
+        "us-west",
+        "us-east",
+        "us",
+        "us-central-spot",
+        "us-east1-spot",
+        "us-east4-spot",
+        "us-east5-spot",
+        "us-south1-spot",
+        "us-west1-spot",
+        "us-west3-spot",
+        "us-west4-spot",
+    ],
+    str,
 ]
 SandboxProcessStatus = Literal[
     "queued",
@@ -261,7 +274,7 @@ class SessionRuntimeDetail(SandboxBaseModel):
 
     id: str
     status: SessionStatus
-    region: Optional[SessionRegion] = None
+    region: Optional[Union[SessionRegion, str]] = None
     session_url: Optional[str] = Field(default=None, alias="sessionUrl")
     runtime: Optional[SandboxRuntimeTarget] = None
     token: Optional[str] = None

@@ -23,14 +23,27 @@ SandboxGpuType: TypeAlias = Literal[
     "RTX-PRO-6000",
 ]
 SandboxRuntimeClass: TypeAlias = Literal["firecracker", "gvisor-cpu"]
-SandboxRegion: TypeAlias = Literal[
-    "us-central",
-    "asia-south",
-    "us-dev",
-    "europe-west",
-    "us-west",
-    "us-east",
-    "us",
+# The API adds regions between SDK releases. Listing the known ones helps editors,
+# and accepting any other string keeps an older SDK able to read every sandbox.
+SandboxRegion: TypeAlias = Union[
+    Literal[
+        "us-central",
+        "asia-south",
+        "us-dev",
+        "europe-west",
+        "us-west",
+        "us-east",
+        "us",
+        "us-central-spot",
+        "us-east1-spot",
+        "us-east4-spot",
+        "us-east5-spot",
+        "us-south1-spot",
+        "us-west1-spot",
+        "us-west3-spot",
+        "us-west4-spot",
+    ],
+    str,
 ]
 SandboxProcessStatus: TypeAlias = Literal[
     "queued",

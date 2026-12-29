@@ -58,6 +58,7 @@ from hyperbrowser.models import (
     SandboxImageBuildListParams,
     SandboxImageListParams,
     SandboxListParams,
+    SandboxListResponse,
     SandboxMemorySnapshotParams,
     SandboxNetworkPolicy,
     SandboxPresignFileParams,
@@ -1422,6 +1423,22 @@ def test_sandbox_models_accept_close_error_status():
 
     assert sandbox.status == "close-error"
     assert params.status == "close-error"
+
+
+@pytest.mark.parametrize("region", ["us-central-spot", "a-region-added-later"])
+def test_sandbox_models_accept_regions_added_after_this_release(region):
+    detail = SandboxDetail(**{**SANDBOX_DETAIL_PAYLOAD, "region": region})
+    assert detail.region == region
+
+    # One sandbox in a new region must not hide the others.
+    [known] = SANDBOX_LIST_PAYLOAD["sandboxes"]
+    listed = SandboxListResponse(
+        **{**SANDBOX_LIST_PAYLOAD, "sandboxes": [known, {**known, "region": region}]}
+    )
+    assert [sandbox.region for sandbox in listed.sandboxes] == ["us", region]
+
+    params = CreateSandboxParams(image_name="node", region=region)
+    assert params.model_dump(by_alias=True, exclude_none=True)["region"] == region
 
 
 def test_sandbox_response_and_handles_expose_timeout_minutes():

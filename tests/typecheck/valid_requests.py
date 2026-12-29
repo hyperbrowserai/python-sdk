@@ -1123,3 +1123,8 @@ async def valid_async_private_hosts_and_runtime_requests(
     await runtime.processes.start("tailscale up", run_as="root")
     await runtime.files.write("/etc/wireguard/wg0.conf", "[Interface]\n")
     await runtime.refresh()
+
+
+def valid_sandbox_regions(client: Hyperbrowser) -> None:
+    client.sandboxes.create({"image_name": "node", "region": "us-central-spot"})
+    client.sandboxes.create({"image_name": "node", "region": "a-region-added-later"})
