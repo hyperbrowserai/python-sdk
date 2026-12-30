@@ -59,7 +59,7 @@ def create(request, monkeypatch):
         is_async = request.param == "async"
         module = async_module if is_async else sync_module
         monkeypatch.setattr(
-            module, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep)
+            module, "time", SimpleNamespace(time=lambda: clock.now, sleep=sleep)
         )
         client = SimpleNamespace(
             timeout=30,

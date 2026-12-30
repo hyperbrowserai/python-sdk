@@ -622,7 +622,8 @@ class SandboxManager:
         # Read the parameters once: a generator among them has only one pass, and
         # the caller can change its own object while this waits.
         request = coerce_request(params, CreateSandboxParams).model_copy(deep=True)
-        deadline = time.monotonic() + max_wait
+        # Not monotonic: that clock can stand still while a computer sleeps.
+        deadline = time.time() + max_wait
         request_timeout = None
         while True:
             try:
@@ -630,11 +631,11 @@ class SandboxManager:
                 break
             except HyperbrowserError as error:
                 pause = worker_wait_seconds(error)
-                if pause is None or time.monotonic() + pause > deadline:
+                if pause is None or time.time() + pause > deadline:
                     raise
                 refusal = error
             await asyncio.sleep(pause)
-            if time.monotonic() > deadline:
+            if time.time() > deadline:
                 raise refusal  # The computer slept.
             request_timeout = max(
                 self.runtime_timeout or 0, WAITED_CREATE_TIMEOUT_SECONDS
