@@ -45,6 +45,9 @@ SandboxRegion = Literal[
     "us-east",
     "us",
 ]
+# What the API returns. It can add regions between SDK releases, and one sandbox in
+# a new region must not make the whole list unreadable.
+ReturnedSandboxRegion = Union[SandboxRegion, str]
 SandboxProcessStatus = Literal[
     "queued",
     "running",
@@ -189,7 +192,7 @@ class Sandbox(SandboxBaseModel):
         default=None, alias="launchState"
     )
     credits_used: Optional[float] = Field(default=None, alias="creditsUsed")
-    region: SandboxRegion
+    region: ReturnedSandboxRegion
     session_url: str = Field(alias="sessionUrl")
     duration: int
     proxy_bytes_used: Optional[int] = Field(default=None, alias="proxyBytesUsed")
@@ -242,7 +245,7 @@ class SandboxDetail(Sandbox):
 class SandboxRuntimeSession(SandboxBaseModel):
     sandbox_id: str = Field(alias="sandboxId")
     status: SandboxStatus
-    region: SandboxRegion
+    region: ReturnedSandboxRegion
     token: str
     token_expires_at: Optional[datetime] = Field(default=None, alias="tokenExpiresAt")
     runtime: SandboxRuntimeTarget
