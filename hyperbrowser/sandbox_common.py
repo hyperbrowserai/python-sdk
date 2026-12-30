@@ -1,9 +1,11 @@
 import asyncio
 import json
+import math
 import random
 import re
+import time
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -157,6 +159,16 @@ DEFAULT_CREATE_WAIT_SECONDS = 180.0
 WAITED_CREATE_TIMEOUT_SECONDS = 120.0
 
 
+def start_stopwatch() -> Callable[[], float]:
+    """Return a function that tells how many seconds have passed since now.
+
+    The wall clock can be set back, and the monotonic clock can stand still while
+    a computer sleeps, so the one that moved further counts.
+    """
+    wall, monotonic = time.time(), time.monotonic()
+    return lambda: max(time.time() - wall, time.monotonic() - monotonic)
+
+
 def worker_wait_seconds(error: HyperbrowserError) -> Optional[float]:
     """How long to wait before creating again, if no worker has room yet.
 
@@ -173,10 +185,10 @@ def worker_wait_seconds(error: HyperbrowserError) -> Optional[float]:
         seconds = float(error.response.headers["Retry-After"])
     except (AttributeError, KeyError, ValueError):
         return None
-    if not seconds > 0:
+    if not 0 < seconds < math.inf:
         return None
     # Never sooner than asked, and spread clients that were refused together.
-    return min(seconds, 60.0) * random.uniform(1, 1.25)
+    return seconds * random.uniform(1, 1.25)
 
 
 def _parse_error_payload(

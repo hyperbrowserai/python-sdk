@@ -83,6 +83,7 @@ from ....sandbox_common import (
     request_context,
     parse_json_response,
     should_retry_get,
+    start_stopwatch,
     worker_wait_seconds,
 )
 from ..sandboxes.image_resolution import (
@@ -622,8 +623,7 @@ class SandboxManager:
         # Read the parameters once: a generator among them has only one pass, and
         # the caller can change its own object while this waits.
         request = coerce_request(params, CreateSandboxParams).model_copy(deep=True)
-        # Not monotonic: that clock can stand still while a computer sleeps.
-        deadline = time.time() + max_wait
+        elapsed = start_stopwatch()
         request_timeout = None
         while True:
             try:
@@ -631,15 +631,17 @@ class SandboxManager:
                 break
             except HyperbrowserError as error:
                 pause = worker_wait_seconds(error)
-                if pause is None or time.time() + pause > deadline:
+                if pause is None or elapsed() + pause > max_wait:
                     raise
                 refusal = error
             await asyncio.sleep(pause)
-            if time.time() > deadline:
+            if elapsed() > max_wait:
                 raise refusal  # The computer slept.
-            request_timeout = max(
-                self.runtime_timeout or 0, WAITED_CREATE_TIMEOUT_SECONDS
-            )
+            # A client without a timeout stays without one.
+            if self._client.transport.client.timeout.read is not None:
+                request_timeout = max(
+                    self.runtime_timeout or 0, WAITED_CREATE_TIMEOUT_SECONDS
+                )
         return self.attach(detail)
 
     async def start_from_snapshot(
