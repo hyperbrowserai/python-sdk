@@ -3,6 +3,8 @@ import base64
 import time
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Union
 
+import httpx
+
 from ...._request import coerce_request
 from .....models.sandbox import (
     SandboxExecParams,
@@ -36,6 +38,10 @@ from ...sandboxes.shared import (
 from ...sandboxes.process_output import (
     DEFAULT_MAX_PROCESS_OUTPUT_BYTES,
     ProcessOutput,
+    StreamEnded,
+    StreamResume,
+    client_closed,
+    missing_start_event,
     validate_output_limit,
 )
 from .sandbox_transport import RuntimeTransport
@@ -56,6 +62,7 @@ class SandboxProcessHandle:
         self._output = None
         self._collector = None
         self._events = None
+        self._epoch = None
         self._changed = asyncio.Event()
         # The secret versions this process received, when it was started
         # with secrets; None otherwise.
@@ -287,35 +294,61 @@ class SandboxProcessHandle:
         return result
 
     async def _collect(self) -> None:
+        resume = StreamResume()
         try:
-            async for event in self._events:
-                self._output.consume(event)
-                self._changed.set()
-                if self._output.result is not None:
-                    await self._finish_stream()
+            while True:
+                error = await self._read_stream(resume)
+                if error is None:
                     return
-            self._output.error = self._output.failure(
-                "Command stream ended before its completion event"
-            )
+                delay = resume.delay(error)
+                if delay is not None:
+                    await asyncio.sleep(delay)
+                # After the client was closed, a new request would reopen it.
+                if (
+                    delay is None
+                    or getattr(self._transport, "epoch", None) != self._epoch
+                ):
+                    self._output.error = self._output.stream_failure(error)
+                    return
+                self._events = self._transport.stream_sse(
+                    on_activity=lambda: self._stream_active(resume),
+                    **self._output.resume_request(),
+                )
         except asyncio.CancelledError:
             if self._output.result is None:
                 self._output.error = self._output.failure(
                     "Command output collection disconnected"
                 )
+        finally:
+            self._changed.set()
+
+    def _stream_active(self, resume: StreamResume) -> None:
+        if getattr(self._transport, "epoch", None) != self._epoch:
+            # The client was closed while this stream was being opened, which
+            # opened a new client.
+            raise client_closed()
+        resume.received()
+
+    async def _read_stream(self, resume: StreamResume) -> Optional[Exception]:
+        """Read the open stream. Returns what broke it, or None at completion."""
+        try:
+            async for event in self._events:
+                self._output.consume(event)
+                if event["event"] == "output":
+                    resume.progress()
+                self._changed.set()
+                if self._output.result is not None:
+                    await self._finish_stream()
+                    return None
+            return StreamEnded("the stream ended before its completion event")
         except Exception as error:
-            self._output.error = (
-                self._output.failure(str(error))
-                if not hasattr(error, "code")
-                else error
-            )
+            return error
         finally:
             try:
                 await self._events.aclose()
-            except Exception as error:
-                if self._output.result is None and self._output.error is None:
-                    self._output.error = self._output.failure(str(error))
-            finally:
-                self._changed.set()
+            except Exception:
+                # Only the connection's reuse is lost.
+                pass
 
     async def _finish_stream(self) -> None:
         """Read to the end of the stream, so that its connection can be reused.
@@ -433,13 +466,17 @@ class SandboxProcessesApi:
         )
         if params.uses_secrets:
             return await self._start_with_secrets(params)
+        epoch = getattr(self._transport, "epoch", None)
         events = self._transport.stream_sse(
             "/sandbox/processes",
             method="POST",
             json_body=_runtime_process_payload(params),
         )
         try:
-            started = await events.__anext__()
+            try:
+                started = await events.__anext__()
+            except (StopAsyncIteration, httpx.TransportError) as error:
+                raise missing_start_event(error) from error
             if started["event"] != "started":
                 raise RuntimeError("Expected process start event")
             handle = SandboxProcessHandle(
@@ -449,6 +486,7 @@ class SandboxProcessesApi:
             await events.aclose()
             raise
         handle._events = events
+        handle._epoch = epoch
         handle._output = ProcessOutput(handle.id, max_output_bytes)
         handle._collector = asyncio.create_task(handle._collect())
         return handle

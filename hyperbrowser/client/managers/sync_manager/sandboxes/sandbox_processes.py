@@ -3,6 +3,8 @@ import time
 import threading
 from typing import Any, Callable, Dict, List, Optional, Union
 
+import httpx
+
 from ...._request import coerce_request
 from .....models.sandbox import (
     SandboxExecParams,
@@ -36,6 +38,10 @@ from ...sandboxes.shared import (
 from ...sandboxes.process_output import (
     DEFAULT_MAX_PROCESS_OUTPUT_BYTES,
     ProcessOutput,
+    StreamEnded,
+    StreamResume,
+    client_closed,
+    missing_start_event,
     validate_output_limit,
 )
 from .sandbox_transport import RuntimeTransport
@@ -56,6 +62,7 @@ class SandboxProcessHandle:
         self._output = None
         self._collector = None
         self._events = None
+        self._epoch = None
         self._changed = threading.Condition()
         self._close_stream = None
         # The secret versions this process received, when it was started
@@ -286,37 +293,75 @@ class SandboxProcessHandle:
         return result
 
     def _collect(self) -> None:
+        resume = StreamResume()
+        try:
+            while True:
+                error = self._read_stream(resume)
+                if error is None:
+                    return
+                delay = resume.delay(error)
+                with self._changed:
+                    if delay is not None:
+                        # disconnect() sets the error, which ends the wait.
+                        self._changed.wait_for(
+                            lambda: self._output.error is not None, delay
+                        )
+                    if self._output.error is not None:
+                        return
+                    # After the client was closed, a new request would reopen it.
+                    if (
+                        delay is None
+                        or getattr(self._transport, "epoch", None) != self._epoch
+                    ):
+                        self._output.error = self._output.stream_failure(error)
+                        return
+                self._events = self._transport.stream_sse(
+                    on_open=self._stream_opened,
+                    on_activity=lambda: self._stream_active(resume),
+                    **self._output.resume_request(),
+                )
+        finally:
+            with self._changed:
+                self._changed.notify_all()
+
+    def _stream_opened(self, close_stream: Callable[[], None]) -> None:
+        with self._changed:
+            self._close_stream = close_stream
+            disconnected = self._output.error is not None
+        if disconnected:
+            # disconnect() ran while this stream was being opened.
+            close_stream()
+
+    def _stream_active(self, resume: StreamResume) -> None:
+        if getattr(self._transport, "epoch", None) != self._epoch:
+            # The client was closed while this stream was being opened, which
+            # opened a new client.
+            raise client_closed()
+        resume.received()
+
+    def _read_stream(self, resume: StreamResume) -> Optional[Exception]:
+        """Read the open stream. Returns what broke it, or None at completion."""
         try:
             for event in self._events:
                 with self._changed:
                     if self._output.error is not None:
-                        return
+                        return None
                     self._output.consume(event)
                     self._changed.notify_all()
+                if event["event"] == "output":
+                    resume.progress()
                 if self._output.result is not None:
                     self._finish_stream()
-                    return
-            self._output.error = self._output.failure(
-                "Command stream ended before its completion event"
-            )
+                    return None
+            return StreamEnded("the stream ended before its completion event")
         except Exception as error:
-            with self._changed:
-                if self._output.error is None:
-                    self._output.error = (
-                        self._output.failure(str(error))
-                        if not hasattr(error, "code")
-                        else error
-                    )
+            return error
         finally:
             try:
                 self._events.close()
-            except Exception as error:
-                with self._changed:
-                    if self._output.result is None and self._output.error is None:
-                        self._output.error = self._output.failure(str(error))
-            finally:
-                with self._changed:
-                    self._changed.notify_all()
+            except Exception:
+                # Only the connection's reuse is lost.
+                pass
 
     def _finish_stream(self) -> None:
         """Read to the end of the stream, so that its connection can be reused."""
@@ -436,6 +481,7 @@ class SandboxProcessesApi:
         if params.uses_secrets:
             return self._start_with_secrets(params)
         close_stream = []
+        epoch = getattr(self._transport, "epoch", None)
         events = self._transport.stream_sse(
             "/sandbox/processes",
             method="POST",
@@ -443,7 +489,10 @@ class SandboxProcessesApi:
             on_open=close_stream.append,
         )
         try:
-            started = next(events)
+            try:
+                started = next(events)
+            except (StopIteration, httpx.TransportError) as error:
+                raise missing_start_event(error) from error
             if started["event"] != "started":
                 raise RuntimeError("Expected process start event")
             handle = SandboxProcessHandle(
@@ -454,6 +503,7 @@ class SandboxProcessesApi:
             raise
         handle._close_stream = close_stream[0] if close_stream else None
         handle._events = events
+        handle._epoch = epoch
         handle._output = ProcessOutput(handle.id, max_output_bytes)
         handle._collector = threading.Thread(target=handle._collect, daemon=True)
         handle._collector.start()

@@ -135,7 +135,6 @@ async def test_async_collects_large_output_and_streams_from_same_request():
 
 FAILURES = [
     ([output(2, b"gap"), done(2)], 100, "incomplete_output"),
-    ([output(1, b"no completion")], 100, "incomplete_output"),
     ([output(1, b"tail missing"), done(2)], 100, "incomplete_output"),
     ([done(0, output_truncated=True)], 100, "incomplete_output"),
     ([output(1, b"too much"), done(1)], 4, "output_limit_exceeded"),

@@ -62,6 +62,10 @@ class RuntimeTransport:
         self._runtime_proxy_override = runtime_proxy_override
         self._http = http or RuntimeHTTP()
 
+    @property
+    def epoch(self) -> int:
+        return self._http.epoch
+
     def request_json(
         self,
         path: str,
@@ -125,6 +129,7 @@ class RuntimeTransport:
         method: str = "GET",
         json_body: Optional[Dict[str, object]] = None,
         on_open: Optional[Callable] = None,
+        on_activity: Optional[Callable[[], None]] = None,
     ) -> Iterator[Dict[str, object]]:
         response = self._open_stream(
             path, params=params, method=method, json_body=json_body
@@ -169,7 +174,11 @@ class RuntimeTransport:
             return event
 
         try:
+            if on_activity is not None:
+                on_activity()  # The headers arrived.
             for line in response.iter_lines():
+                if on_activity is not None:
+                    on_activity()
                 # HTTPX < 0.24 includes line terminators in iter_lines().
                 line = line.rstrip("\r\n")
                 if line == "":
@@ -194,9 +203,8 @@ class RuntimeTransport:
                 elif field == "id":
                     event_id = value
 
-            trailing = flush_event()
-            if trailing is not None:
-                yield trailing
+            # An event without its closing blank line was cut off. Drop it, as
+            # the SSE specification says, so that a resumed stream repeats it.
         finally:
             response.close()
 

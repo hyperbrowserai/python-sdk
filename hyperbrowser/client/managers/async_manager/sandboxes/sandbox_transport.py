@@ -1,5 +1,5 @@
 import json
-from typing import Any, AsyncIterator, Dict, Optional
+from typing import Any, AsyncIterator, Callable, Dict, Optional
 
 import httpx
 
@@ -33,6 +33,10 @@ class RuntimeTransport:
         self._timeout = timeout
         self._runtime_proxy_override = runtime_proxy_override
         self._http = http or AsyncRuntimeHTTP()
+
+    @property
+    def epoch(self) -> int:
+        return self._http.epoch
 
     async def request_json(
         self,
@@ -98,6 +102,7 @@ class RuntimeTransport:
         *,
         method: str = "GET",
         json_body: Optional[Dict[str, object]] = None,
+        on_activity: Optional[Callable[[], None]] = None,
     ) -> AsyncIterator[Dict[str, object]]:
         response = await self._open_stream(
             path, params=params, method=method, json_body=json_body
@@ -130,7 +135,11 @@ class RuntimeTransport:
             return event
 
         try:
+            if on_activity is not None:
+                on_activity()  # The headers arrived.
             async for line in response.aiter_lines():
+                if on_activity is not None:
+                    on_activity()
                 # HTTPX < 0.24 includes line terminators in aiter_lines().
                 line = line.rstrip("\r\n")
                 if line == "":
@@ -155,9 +164,8 @@ class RuntimeTransport:
                 elif field == "id":
                     event_id = value
 
-            trailing = flush_event()
-            if trailing is not None:
-                yield trailing
+            # An event without its closing blank line was cut off. Drop it, as
+            # the SSE specification says, so that a resumed stream repeats it.
         finally:
             await response.aclose()
 
