@@ -74,6 +74,8 @@ from ....types import (
     StartSandboxFromSnapshotParams as StartSandboxFromSnapshotParamsDict,
 )
 from ....sandbox_common import (
+    DEFAULT_CREATE_WAIT_SECONDS,
+    WAITED_CREATE_TIMEOUT_SECONDS,
     RuntimeConnection,
     ensure_response_ok,
     get_retry_delay_seconds,
@@ -81,6 +83,8 @@ from ....sandbox_common import (
     request_context,
     parse_json_response,
     should_retry_get,
+    start_stopwatch,
+    worker_wait_seconds,
 )
 from ..sandboxes.image_resolution import (
     image_build_name,
@@ -605,8 +609,39 @@ class SandboxManager:
     async def create(
         self,
         params: Union[CreateSandboxParamsDict, CreateSandboxParams],
+        *,
+        max_wait: float = DEFAULT_CREATE_WAIT_SECONDS,
     ) -> SandboxHandle:
-        detail = await self._create_detail(params)
+        """Create a sandbox.
+
+        While no Spot worker has room, this keeps trying for up to ``max_wait``
+        seconds, because a new worker takes about a minute to start. 0 fails at
+        once. The last try can take up to two more minutes to answer.
+        """
+        if max_wait is None or not max_wait >= 0:
+            raise ValueError("max_wait must be a number of seconds, 0 or more")
+        # Read the parameters once: a generator among them has only one pass, and
+        # the caller can change its own object while this waits.
+        request = coerce_request(params, CreateSandboxParams).model_copy(deep=True)
+        elapsed = start_stopwatch()
+        request_timeout = None
+        while True:
+            try:
+                detail = await self._create_detail(request, request_timeout)
+                break
+            except HyperbrowserError as error:
+                pause = worker_wait_seconds(error)
+                if pause is None or elapsed() + pause > max_wait:
+                    raise
+                refusal = error
+            await asyncio.sleep(pause)
+            if elapsed() > max_wait:
+                raise refusal  # The computer slept.
+            # A client without a timeout stays without one.
+            if self._client.transport.client.timeout.read is not None:
+                request_timeout = max(
+                    self.runtime_timeout or 0, WAITED_CREATE_TIMEOUT_SECONDS
+                )
         return self.attach(detail)
 
     async def start_from_snapshot(
@@ -674,7 +709,9 @@ class SandboxManager:
                 )
             )
             for image in response.images:
-                if image.image_name != image_name or not (image.uploaded or image.ready):
+                if image.image_name != image_name or not (
+                    image.uploaded or image.ready
+                ):
                     continue
                 if not enable_gpu_builds or image.gpu_image_ready is True:
                     return image
@@ -1416,6 +1453,7 @@ class SandboxManager:
     async def _create_detail(
         self,
         params: Union[CreateSandboxParamsDict, CreateSandboxParams],
+        request_timeout: Optional[float] = None,
     ) -> SandboxDetail:
         normalized = coerce_request(params, CreateSandboxParams)
         data = dump_request(normalized, CreateSandboxParams)
@@ -1425,7 +1463,9 @@ class SandboxManager:
             or normalized.one_password is not None
         )
         try:
-            payload = await self._request("POST", "/sandbox", data=data)
+            payload = await self._request(
+                "POST", "/sandbox", data=data, request_timeout=request_timeout
+            )
             detail = SandboxDetail(**payload)
             if delivers_secrets and not detail.id.strip():
                 raise ValueError(

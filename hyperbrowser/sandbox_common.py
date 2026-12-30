@@ -1,9 +1,11 @@
 import asyncio
 import json
+import math
 import random
 import re
+import time
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -149,6 +151,44 @@ def parse_error_payload(
 ) -> Tuple[str, Optional[str], Any]:
     message, code, details, _ = _parse_error_payload(raw_text, fallback_message)
     return message, code, details
+
+
+DEFAULT_CREATE_WAIT_SECONDS = 180.0
+# The first sandbox on a new worker starts slowest. A client that gives up before
+# the answer loses the ID of a running sandbox.
+WAITED_CREATE_TIMEOUT_SECONDS = 120.0
+
+
+def start_stopwatch() -> Callable[[], float]:
+    """Return a function that tells how many seconds have passed since now.
+
+    The wall clock can be set back, and the monotonic clock can stand still while
+    a computer sleeps, so the one that moved further counts.
+    """
+    wall, monotonic = time.time(), time.monotonic()
+    return lambda: max(time.time() - wall, time.monotonic() - monotonic)
+
+
+def worker_wait_seconds(error: HyperbrowserError) -> Optional[float]:
+    """How long to wait before creating again, if no worker has room yet.
+
+    The API sends both ``retryable`` and ``Retry-After`` only when it created
+    nothing. The 429 of the session limit has neither.
+    """
+    if (
+        error.status_code != 429
+        or not isinstance(error.details, dict)
+        or error.details.get("retryable") is not True
+    ):
+        return None
+    try:
+        seconds = float(error.response.headers["Retry-After"])
+    except (AttributeError, KeyError, ValueError):
+        return None
+    if not 0 < seconds < math.inf:
+        return None
+    # Never sooner than asked, and spread clients that were refused together.
+    return seconds * random.uniform(1, 1.25)
 
 
 def _parse_error_payload(

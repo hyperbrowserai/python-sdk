@@ -628,6 +628,10 @@ client.close()
 
 `cpu`, `memory_mib`, and `disk_mib` are only supported for image launches.
 
+If no Spot worker has room, `create` keeps trying for up to three minutes, because
+a new worker takes about a minute to start. Pass `max_wait` (in seconds) to change
+that, or `max_wait=0` to fail at once.
+
 ### Manage volumes and mount them in a sandbox
 
 ```python
