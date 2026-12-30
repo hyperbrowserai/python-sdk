@@ -33,7 +33,7 @@ STARTING = answer(
 def create(request, monkeypatch):
     """Runs one create against fixed answers, on a clock that only sleeps move."""
 
-    def run(answers, params=None, on_sleep=None, **options):
+    def run(answers, params=None, on_sleep=None, oversleep=0, **options):
         params = params or {"image_name": "node"}
         clock = SimpleNamespace(now=1000.0)
         seen = SimpleNamespace(pauses=[], timeouts=[], bodies=[], error=None)
@@ -48,7 +48,7 @@ def create(request, monkeypatch):
             seen.pauses.append(seconds)
             if on_sleep:
                 on_sleep()
-            clock.now += seconds
+            clock.now += seconds + oversleep
 
         async def respond_async(*args, **kwargs):
             return respond(*args, **kwargs)
@@ -143,6 +143,11 @@ def test_every_attempt_sends_the_same_request(create):
     assert seen.error is None
     assert len(seen.bodies) == 2 and seen.bodies[0] == seen.bodies[1]
     assert "10.0.0.0/8" in str(seen.bodies[1])
+
+
+def test_create_does_not_repeat_when_it_wakes_up_too_late(create):
+    seen = create([STARTING], oversleep=3600)
+    assert seen.error.code == "SPOT_WORKERS_STARTING"
 
 
 def test_a_changed_params_object_does_not_change_the_repeat(create):

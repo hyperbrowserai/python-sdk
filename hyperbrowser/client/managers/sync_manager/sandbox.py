@@ -616,7 +616,10 @@ class SandboxManager:
                 pause = worker_wait_seconds(error)
                 if pause is None or time.monotonic() + pause > deadline:
                     raise
+                refusal = error
             time.sleep(pause)
+            if time.monotonic() > deadline:
+                raise refusal  # The computer slept.
             request_timeout = max(
                 self.runtime_timeout or 0, WAITED_CREATE_TIMEOUT_SECONDS
             )
