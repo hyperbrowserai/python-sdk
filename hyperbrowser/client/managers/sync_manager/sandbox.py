@@ -599,10 +599,13 @@ class SandboxManager:
 
         While no Spot worker has room, this keeps trying for up to ``max_wait``
         seconds, because a new worker takes about a minute to start. 0 fails at
-        once.
+        once. The last try can take up to two more minutes to answer.
         """
-        # Read the parameters once: a generator among them has only one pass.
-        request = coerce_request(params, CreateSandboxParams)
+        if max_wait is None or not max_wait >= 0:
+            raise ValueError("max_wait must be a number of seconds, 0 or more")
+        # Read the parameters once: a generator among them has only one pass, and
+        # the caller can change its own object while this waits.
+        request = coerce_request(params, CreateSandboxParams).model_copy(deep=True)
         deadline = time.monotonic() + max_wait
         request_timeout = None
         while True:

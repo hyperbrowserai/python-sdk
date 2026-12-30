@@ -7,6 +7,7 @@ import pytest
 import hyperbrowser.client.managers.async_manager.sandbox as async_module
 import hyperbrowser.client.managers.sync_manager.sandbox as sync_module
 from hyperbrowser.exceptions import HyperbrowserError
+from hyperbrowser.models import CreateSandboxParams
 
 from .test_sandbox_wire_contract import SANDBOX_DETAIL_PAYLOAD
 
@@ -32,7 +33,7 @@ STARTING = answer(
 def create(request, monkeypatch):
     """Runs one create against fixed answers, on a clock that only sleeps move."""
 
-    def run(answers, params=None, **options):
+    def run(answers, params=None, on_sleep=None, **options):
         params = params or {"image_name": "node"}
         clock = SimpleNamespace(now=1000.0)
         seen = SimpleNamespace(pauses=[], timeouts=[], bodies=[], error=None)
@@ -45,6 +46,8 @@ def create(request, monkeypatch):
 
         def sleep(seconds):
             seen.pauses.append(seconds)
+            if on_sleep:
+                on_sleep()
             clock.now += seconds
 
         async def respond_async(*args, **kwargs):
@@ -140,3 +143,18 @@ def test_every_attempt_sends_the_same_request(create):
     assert seen.error is None
     assert len(seen.bodies) == 2 and seen.bodies[0] == seen.bodies[1]
     assert "10.0.0.0/8" in str(seen.bodies[1])
+
+
+def test_a_changed_params_object_does_not_change_the_repeat(create):
+    params = CreateSandboxParams(image_name="node", deny_out=["10.0.0.0/8"])
+    seen = create(
+        [STARTING, CREATED], params=params, on_sleep=lambda: params.deny_out.clear()
+    )
+    assert "10.0.0.0/8" in str(seen.bodies[1])
+    assert seen.bodies[0] == seen.bodies[1]
+
+
+@pytest.mark.parametrize("max_wait", [None, -1, float("nan")])
+def test_create_refuses_a_wait_that_never_ends(create, max_wait):
+    with pytest.raises(ValueError, match="max_wait"):
+        create([], max_wait=max_wait)
