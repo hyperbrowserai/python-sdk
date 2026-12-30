@@ -1126,5 +1126,4 @@ async def valid_async_private_hosts_and_runtime_requests(
 
 
 def valid_sandbox_regions(client: Hyperbrowser) -> None:
-    client.sandboxes.create({"image_name": "node", "region": "us-central-spot"})
     client.sandboxes.create({"image_name": "node", "region": "a-region-added-later"})

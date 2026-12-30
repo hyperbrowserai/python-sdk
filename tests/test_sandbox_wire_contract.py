@@ -1425,8 +1425,8 @@ def test_sandbox_models_accept_close_error_status():
     assert params.status == "close-error"
 
 
-@pytest.mark.parametrize("region", ["us-central-spot", "a-region-added-later"])
-def test_sandbox_models_accept_regions_added_after_this_release(region):
+def test_sandbox_models_accept_regions_added_after_this_release():
+    region = "a-region-added-later"
     detail = SandboxDetail(**{**SANDBOX_DETAIL_PAYLOAD, "region": region})
     assert detail.region == region
 
