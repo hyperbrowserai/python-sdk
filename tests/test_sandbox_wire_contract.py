@@ -5,6 +5,7 @@ import warnings
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from types import SimpleNamespace
 
 from websockets.sync.client import connect as sync_ws_connect
@@ -1425,7 +1426,7 @@ def test_sandbox_models_accept_close_error_status():
     assert params.status == "close-error"
 
 
-def test_sandbox_models_accept_regions_added_after_this_release():
+def test_sandboxes_in_regions_added_after_this_release_can_be_read():
     region = "a-region-added-later"
     detail = SandboxDetail(**{**SANDBOX_DETAIL_PAYLOAD, "region": region})
     assert detail.region == region
@@ -1437,8 +1438,9 @@ def test_sandbox_models_accept_regions_added_after_this_release():
     )
     assert [sandbox.region for sandbox in listed.sandboxes] == ["us", region]
 
-    params = CreateSandboxParams(image_name="node", region=region)
-    assert params.model_dump(by_alias=True, exclude_none=True)["region"] == region
+    # A request still catches typos.
+    with pytest.raises(ValidationError):
+        CreateSandboxParams(image_name="node", region="us-esat")
 
 
 def test_sandbox_response_and_handles_expose_timeout_minutes():
