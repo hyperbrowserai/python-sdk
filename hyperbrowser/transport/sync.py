@@ -15,7 +15,13 @@ from hyperbrowser.sandbox_common import (
     request_context,
     should_retry_get,
 )
-from .base import TransportStrategy, APIResponse
+from .base import (
+    TransportStrategy,
+    APIResponse,
+    MAX_REDIRECTS,
+    REDIRECT_STATUSES,
+    url_origin,
+)
 
 
 class SyncTransport(TransportStrategy):
@@ -114,8 +120,8 @@ class SyncTransport(TransportStrategy):
         failed_attempt = 1
         while True:
             try:
-                response = self.client.get(
-                    url, params=params, follow_redirects=follow_redirects, **kwargs
+                response = self._get_following_redirects(
+                    url, params, follow_redirects, kwargs
                 )
                 return self._handle_response(response)
             except BaseException as cause:
@@ -129,6 +135,65 @@ class SyncTransport(TransportStrategy):
                     raise error
                 time.sleep(get_retry_delay_seconds(failed_attempt))
                 failed_attempt += 1
+
+    def _get_following_redirects(
+        self,
+        url: str,
+        params: Optional[dict],
+        follow_redirects: bool,
+        kwargs: dict,
+    ) -> httpx.Response:
+        response = self.client.get(
+            url, params=params, follow_redirects=False, **kwargs
+        )
+        if not follow_redirects:
+            return response
+        return self._follow_redirects(response, kwargs)
+
+    def _follow_redirects(
+        self, response: httpx.Response, kwargs: dict
+    ) -> httpx.Response:
+        original_origin = url_origin(response.url)
+        # Once the chain leaves the original origin the API key is never
+        # re-attached, even for a later hop back to it. The client for hops on
+        # a different origin carries no credentials at all: presigned download
+        # URLs authorize themselves in the query string.
+        left_origin = False
+        # The credential-free client keeps this transport's timeout so a
+        # redirect target cannot hang a request that had none of the library
+        # defaults. Its explicit no-op auth keeps httpx from attaching
+        # credentials the SDK never chose to send: .netrc entries (httpx
+        # 0.23 applies them when no auth is set) and userinfo embedded in the
+        # redirect URL.
+        with httpx.Client(
+            timeout=self.client.timeout, auth=httpx.Auth()
+        ) as download_client:
+            redirects = 0
+            while True:
+                if response.status_code not in REDIRECT_STATUSES:
+                    return response
+                location = response.headers.get("location")
+                if not location:
+                    return response
+                redirects += 1
+                if redirects > MAX_REDIRECTS:
+                    raise HyperbrowserError(
+                        # The query is dropped: presigned redirect targets
+                        # authorize themselves there, and it must not reach
+                        # error text or logs.
+                        "Too many redirects while requesting {}".format(
+                            str(response.url).split("?")[0]
+                        ),
+                        status_code=response.status_code,
+                        response=response,
+                        retryable=False,
+                        service="control",
+                    )
+                next_url = response.url.join(location)
+                if url_origin(next_url) != original_origin:
+                    left_origin = True
+                client = download_client if left_origin else self.client
+                response = client.get(next_url, follow_redirects=False, **kwargs)
 
     def put(
         self,
