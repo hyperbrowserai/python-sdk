@@ -41,6 +41,9 @@ BrowserUseVersion = Literal["0.1.40", "0.7.10", "latest"]
 HyperAgentVersion = Literal["0.8.0", "1.1.0"]
 
 BrowserUseLlm = Literal[
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "gpt-6-luna",
     "gpt-4o",
     "gpt-4o-mini",
     "gpt-4.1",
@@ -61,6 +64,7 @@ BrowserUseLlm = Literal[
     "gemini-2.5-flash",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
 ]
 HyperAgentLlm = Literal[
     "gpt-6.2-sol",
