@@ -148,6 +148,9 @@ def valid_sync_requests(client: Hyperbrowser) -> None:
     client.agents.browser_use.start(
         {
             "task": "Return the product title",
+            "llm": "gpt-6.2-sol",
+            "planner_llm": "gpt-6.1-terra",
+            "page_extraction_llm": "gpt-6-luna",
             "output_model_schema": StructuralProductSchema,
         }
     )
@@ -437,6 +440,9 @@ async def valid_async_requests(client: AsyncHyperbrowser) -> None:
     await client.agents.browser_use.start(
         {
             "task": "Find the support address",
+            "llm": "gemini-2.5-pro",
+            "planner_llm": "gemini-3-flash-preview",
+            "page_extraction_llm": "gemini-3.5-flash-lite",
             "session_options": {
                 "use_stealth": True,
                 "screen": {"width": 1280, "height": 800},
